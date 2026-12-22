@@ -155,6 +155,7 @@
                   <select id="stream-video-select" class="am-select flex-1"></select>
                   <span class="am-pill sm">AUDIO</span>
                   <select id="stream-audio-select" class="am-select audio-sel"></select>
+                  <button id="btn-anime-mode" class="am-btn silver sm" title="Toggle mpv GPU Anime4K line restoration and debanding">Anime Mode: OFF</button>
                   <button id="btn-open-mpv" class="am-btn blue">Play in mpv</button>
                 </div>
                 <div class="am-row">
@@ -258,6 +259,11 @@
                 <label class="am-check-line" for="set-auto-mpv-long">
                   <input type="checkbox" id="set-auto-mpv-long" checked />
                   <span>Auto-launch mpv for long videos (&gt;30m) and live streams (faster start)</span>
+                </label>
+
+                <label class="am-check-line" for="set-anime-mode">
+                  <input type="checkbox" id="set-anime-mode" />
+                  <span>Anime Mode: real-time mpv GPU shaders (Anime4K line restoration + debanding)</span>
                 </label>
 
                 <div class="am-row" style="justify-content: flex-end; margin-top: 4px;">

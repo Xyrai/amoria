@@ -64,6 +64,8 @@ struct AppConfig {
     cookies_browser: String, // "none" | "firefox" | "chrome" | "edge" | "brave"
     cookies_file: String,    // optional path to Netscape cookies.txt
     auto_mpv_long: bool,     // auto-use mpv for >30m videos and live streams
+    #[serde(default)]
+    anime_mode: bool,        // real-time mpv GPU shaders (Anime4K + deband)
 }
 
 impl Default for AppConfig {
@@ -75,8 +77,33 @@ impl Default for AppConfig {
             cookies_browser: "none".to_string(),
             cookies_file: String::new(),
             auto_mpv_long: true,
+            anime_mode: false,
         }
     }
+}
+
+const SHADER_CLAMP: &str = include_str!("../shaders/Anime4K_Clamp_Highlights.glsl");
+const SHADER_RESTORE: &str = include_str!("../shaders/Anime4K_Restore_CNN_M.glsl");
+const SHADER_UPSCALE: &str = include_str!("../shaders/Anime4K_Upscale_CNN_x2_M.glsl");
+
+fn ensure_anime_shaders() -> Option<String> {
+    let dir = data_dir().join("shaders");
+    fs::create_dir_all(&dir).ok()?;
+    let specs = [
+        ("Anime4K_Clamp_Highlights.glsl", SHADER_CLAMP),
+        ("Anime4K_Restore_CNN_M.glsl", SHADER_RESTORE),
+        ("Anime4K_Upscale_CNN_x2_M.glsl", SHADER_UPSCALE),
+    ];
+    let mut paths: Vec<String> = Vec::with_capacity(specs.len());
+    for (name, body) in specs {
+        let p = dir.join(name);
+        if !p.is_file() || fs::metadata(&p).map(|m| m.len() as usize != body.len()).unwrap_or(true) {
+            fs::write(&p, body).ok()?;
+        }
+        paths.push(p.to_string_lossy().to_string());
+    }
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    Some(paths.join(sep))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1119,10 +1146,14 @@ fn play_in_mpv(
     subtitle_url: Option<String>,
     stream_label: Option<String>,
     start_seconds: Option<f64>,
+    anime_mode: Option<bool>,
 ) -> Result<Value, String> {
     let mpv = find_mpv().ok_or_else(|| "mpv is not installed on this system.".to_string())?;
+    let use_anime = anime_mode.unwrap_or_else(|| load_config().anime_mode);
     let win_title = match stream_label {
+        Some(lbl) if !lbl.is_empty() && use_anime => format!("{title} [{lbl} · Anime4K]"),
         Some(lbl) if !lbl.is_empty() => format!("{title} [{lbl}]"),
+        _ if use_anime => format!("{title} [Anime4K]"),
         _ => title,
     };
 
@@ -1140,6 +1171,19 @@ fn play_in_mpv(
         "--referrer=https://www.youtube.com/",
         &format!("--force-media-title={win_title}"),
     ]);
+    if use_anime {
+        cmd.args([
+            "--deband=yes",
+            "--deband-iterations=2",
+            "--deband-threshold=48",
+            "--deband-range=16",
+            "--scale=ewa_lanczossharp",
+            "--cscale=ewa_lanczossharp",
+        ]);
+        if let Some(shader_list) = ensure_anime_shaders() {
+            cmd.arg(format!("--glsl-shaders={shader_list}"));
+        }
+    }
     if let Some(secs) = start_seconds {
         if secs >= 1.0 {
             cmd.arg(format!("--start={:.0}", secs));
@@ -1155,7 +1199,7 @@ fn play_in_mpv(
     no_window(&mut cmd);
 
     cmd.spawn().map_err(|e| format!("Failed to launch mpv: {e}"))?;
-    Ok(json!({ "ok": true }))
+    Ok(json!({ "ok": true, "anime_mode": use_anime }))
 }
 
 #[tauri::command]
@@ -1216,6 +1260,9 @@ fn save_settings(payload: Value) -> Result<Value, String> {
     }
     if let Some(b) = payload.get("auto_mpv_long").and_then(|x| x.as_bool()) {
         cfg.auto_mpv_long = b;
+    }
+    if let Some(b) = payload.get("anime_mode").and_then(|x| x.as_bool()) {
+        cfg.anime_mode = b;
     }
     save_config_struct(&cfg);
     Ok(json!({ "ok": true, "config": cfg }))

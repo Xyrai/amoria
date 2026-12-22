@@ -6,6 +6,7 @@ const state = {
     cookies_browser: "none",
     cookies_file: "",
     auto_mpv_long: true,
+    anime_mode: false,
   },
   engines: {
     mpv_available: false,
@@ -83,7 +84,21 @@ function updateModeHint() {
   const p = state.config.player_mode === "mpv" ? "mpv GPU" : "Built-in";
   const c = state.config.codec_pref === "auto" ? "Max Bitrate" : state.config.codec_pref.toUpperCase();
   const h = state.config.max_height ? `${state.config.max_height}p cap` : "Uncapped";
-  $("#browse-mode-hint").textContent = `${p} · ${c} · ${h}`;
+  const a = state.config.anime_mode ? " · Anime4K" : "";
+  $("#browse-mode-hint").textContent = `${p} · ${c} · ${h}${a}`;
+}
+
+function updateAnimeModeUI() {
+  const on = Boolean(state.config.anime_mode);
+  const chk = $("#set-anime-mode");
+  if (chk) chk.checked = on;
+  const btn = $("#btn-anime-mode");
+  if (btn) {
+    btn.textContent = on ? "Anime Mode: ON" : "Anime Mode: OFF";
+    btn.classList.toggle("orange", on);
+    btn.classList.toggle("silver", !on);
+  }
+  updateModeHint();
 }
 
 /* ---------- Built-in Synced High-Bitrate Player ---------- */
@@ -431,7 +446,7 @@ async function loadState() {
     $("#set-cookies-file").value = state.config.cookies_file || "";
     $("#set-auto-mpv-long").checked = state.config.auto_mpv_long !== false;
 
-    updateModeHint();
+    updateAnimeModeUI();
     updateAuthUI();
     renderChannels();
     renderHistory();
@@ -587,6 +602,7 @@ async function openVideo(url) {
     const shouldUseMpv =
       state.engines.mpv_available &&
       (state.config.player_mode === "mpv" ||
+        state.config.anime_mode ||
         isHlsOnly ||
         (state.config.auto_mpv_long !== false && isLongOrLive));
 
@@ -640,8 +656,10 @@ async function launchMpv(explicitStart = null, overrideV = null, overrideA = nul
       subtitleUrl: v.subtitle_url || null,
       streamLabel: vs.label,
       startSeconds: startSeconds >= 1 ? startSeconds : null,
+      animeMode: Boolean(state.config.anime_mode),
     });
-    toast(`Opened in mpv (${vs.label})`);
+    const modeTag = state.config.anime_mode ? " + Anime4K GPU" : "";
+    toast(`Opened in mpv (${vs.label}${modeTag})`);
   } catch (e) {
     toast(e.message, true);
   }
@@ -799,6 +817,12 @@ function bindEvents() {
     );
   });
 
+  $("#btn-anime-mode").addEventListener("click", async () => {
+    state.config.anime_mode = !state.config.anime_mode;
+    updateAnimeModeUI();
+    await persistSettings(false);
+    toast(state.config.anime_mode ? "Anime Mode ON (mpv + Anime4K GPU shaders)" : "Anime Mode OFF");
+  });
   $("#btn-open-mpv").addEventListener("click", () => launchMpv());
   $("#btn-overlay-mpv").addEventListener("click", () => launchMpv());
   $("#btn-browse-channel").addEventListener("click", () => {
@@ -836,8 +860,9 @@ function bindEvents() {
       state.config.cookies_browser = $("#set-cookies-select").value;
       state.config.cookies_file = $("#set-cookies-file").value.trim();
       state.config.auto_mpv_long = $("#set-auto-mpv-long").checked;
+      state.config.anime_mode = $("#set-anime-mode").checked;
       await invoke("save_settings", { payload: state.config });
-      updateModeHint();
+      updateAnimeModeUI();
       if (showToast) toast("Settings saved.");
     } catch (e) {
       toast(e.message, true);
@@ -867,6 +892,7 @@ function bindEvents() {
     });
   });
   $("#set-auto-mpv-long").addEventListener("change", () => persistSettings(false));
+  $("#set-anime-mode").addEventListener("change", () => persistSettings(false));
   $("#set-cookies-select").addEventListener("change", async () => {
     await persistSettings(false);
     if ($("#set-cookies-select").value !== "none") {

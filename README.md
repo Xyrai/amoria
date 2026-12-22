@@ -29,7 +29,7 @@
 | :--- | :--- | :--- |
 | **1080p Bitrate** | ~1.2 to 2 Mbps by default (`Enhanced Bitrate` locked behind Premium) | Automatically pulls ~4.5 to 8 Mbps Enhanced / HLS streams for free |
 | **4K Stream Choice** | Defaults to Auto 1080p or lower-bitrate DASH encodes (`~10 Mbps` AV1) | Locks onto the highest-bitrate unthrottled 4K HLS stream (`19 to 50+ Mbps`) |
-| **Video Renderer** | Browser `<video>` player with basic scaling and dark-scene banding | GPU-accelerated `mpv` with `high-quality` scaling, debanding, and dithering |
+| **Video Renderer** | Browser `<video>` player with basic scaling and dark-scene banding | GPU-accelerated `mpv` with `high-quality` scaling, debanding, and built-in **Anime Mode** (`Anime4K` shaders) |
 | **Audio Track** | Forces AI auto-dubbed audio on many international uploads | Automatically prioritizes the creator's original audio track |
 | **4K & Long VODs** | Single-stream throttling and browser buffering stalls | Chunked HLS playback starting in ~2 seconds with fast scrubbing |
 | **Ads & Footprint** | Pre-roll/mid-roll ads and 1 to 2 GB of browser RAM | Zero ads in a lightweight native Rust + Tauri window |
@@ -43,7 +43,7 @@ Every comparison below is captured from the **exact same frame** at the **exact 
 | Category | Source Video | YouTube Web 1080p | Amoria Max-Bitrate 1080p | Bitrate Gain |
 | :--- | :--- | :--- | :--- | :--- |
 | **Game Trailer** | Grand Theft Auto VI Trailer 1 (`QdBZY2fkU-0`) | `1.67 Mbps` (`248`) | **`4.69 Mbps`** (`270` HLS) | **2.8x** |
-| **Anime Trailer** | Weathering With You Official Trailer (`Q6iK6DjV_iE`) | `1.52 Mbps` (`248` VP9) | **`4.40 Mbps`** (`616` Enhanced VP9 HLS) | **2.9x** |
+| **Anime Trailer** | Demon Slayer: Infinity Castle (`wyiZWYMilgk`) | `0.84 Mbps` (`248` VP9) | **`5.67 Mbps`** (`616` HLS + `Anime4K` GPU) | **6.7x + GPU Shaders** |
 | **City Walk** | New York Christmas Walk (`d2Bvk0dojfQ`) | `1.74 Mbps` (`248`) | **`4.76 Mbps`** (`270` HLS) | **2.7x** |
 
 ### 1. Game Trailer: Grand Theft Auto VI Trailer 1 (`00:00:46`)
@@ -54,12 +54,12 @@ Storefront text (`WHAT'S COOKING`, `305 555 0127`) smears into unreadable green 
   <img src="assets/comparison_gta.png" alt="Grand Theft Auto VI Trailer 1: Same-Resolution 1080p Comparison (1.67 Mbps vs 4.69 Mbps)" width="860" />
 </div>
 
-### 2. Anime Trailer: Weathering With You (`00:00:34`)
+### 2. Anime Trailer: Demon Slayer Infinity Castle (`00:01:38`)
 
-Captured using the exact same `VP9` codec at identical `1920 x 1080` resolution. YouTube's 1.52 Mbps web stream softens the Japanese wall signage, rain streaks, and background wood grain, while Amoria automatically unlocks the 4.40 Mbps Enhanced VP9 HLS stream (`616`) with noticeably cleaner lettering and rain detail.
+Clean 2D anime compresses easily in browsers, so raw bitrate alone is rarely enough. Enabling Amoria's built-in **Anime Mode** pairs YouTube's 5.67 Mbps Enhanced HLS stream (`616`) with real-time `mpv` GPU shaders (`deband` + `Anime4K` line restoration and upscaling), restoring soft compression edges into crisp linework with zero ringing.
 
 <div align="center">
-  <img src="assets/comparison_anime.png" alt="Weathering With You Official Trailer: Same-Resolution 1080p VP9 Comparison (1.52 Mbps vs 4.40 Mbps)" width="860" />
+  <img src="assets/comparison_anime.png" alt="Demon Slayer Infinity Castle Trailer: YouTube Web 1080p (0.84 Mbps) vs Amoria Anime Mode (5.67 Mbps + Anime4K GPU)" width="860" />
 </div>
 
 ### 3. Christmas City Tour: New York Holiday Walk (`00:10:05`)
@@ -80,6 +80,7 @@ In moving night street scenes with crowds and storefronts, YouTube's 1.74 Mbps s
 | :---: | :--- | :--- |
 | **⚡** | **Auto Max-Bitrate Engine** | Picks the highest resolution and bitrate stream (`4K`/`1440p`/`1080p` `AV1`, `VP9`, or `H.264`) plus highest-bitrate audio automatically. |
 | **🚀** | **Unthrottled HLS + `mpv` GPU** | Uses chunked HLS streams with GPU-accelerated `mpv` and high-quality scaling for instant startup on 4K videos, long VODs, and live streams. |
+| **✨** | **Built-in Anime Mode (`Anime4K`)** | One-click toggle enables real-time `mpv` GPU shaders (debanding + embedded `Anime4K` neural line restoration and upscaling) with zero manual setup. |
 | **🎧** | **Original Audio Priority** | Automatically selects the creator's original audio track instead of YouTube's AI auto-dubbed tracks. |
 | **📺** | **Built-in Player + Stream Switcher** | Watch directly inside Amoria with seek, volume, speed, fullscreen, and a live codec/bitrate dropdown, or jump into `mpv` at the exact timestamp. |
 | **🔍** | **Search, Channels & Feeds** | Search videos, click any channel name or type `@handle` to browse recent uploads and live VODs, save favorite channels, and keep local watch history. |
@@ -114,6 +115,7 @@ amoria/
 ├── assets/                         # README banner, app preview, and bitrate comparison
 ├── capabilities/default.json       # Tauri v2 window permissions
 ├── icons/                          # Windows (.ico), macOS (.icns), and PNG icons
+├── shaders/                        # Embedded MIT-licensed Anime4K GLSL GPU shaders
 ├── src/main.rs                     # Rust backend (yt-dlp, mpv launcher, stream selector)
 ├── ui/                             # Dark-themed HTML, CSS, and vanilla JS frontend
 ├── build.rs
