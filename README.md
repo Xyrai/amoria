@@ -43,7 +43,7 @@ Every comparison below is captured from the **exact same frame** at the **exact 
 | Category | Source Video | YouTube Web 1080p | Amoria Max-Bitrate 1080p | Bitrate Gain |
 | :--- | :--- | :--- | :--- | :--- |
 | **Game Trailer** | Grand Theft Auto VI Trailer 1 (`QdBZY2fkU-0`) | `1.67 Mbps` (`248`) | **`4.69 Mbps`** (`270` HLS) | **2.8x** |
-| **Anime Trailer** | Demon Slayer: Infinity Castle (`wyiZWYMilgk`) | `0.56 Mbps` (`399`) | **`5.67 Mbps`** (`616` Enhanced HLS) | **10.1x** |
+| **Anime Trailer** | Weathering With You Official Trailer (`Q6iK6DjV_iE`) | `1.52 Mbps` (`248` VP9) | **`4.40 Mbps`** (`616` Enhanced VP9 HLS) | **2.9x** |
 | **City Walk** | New York Christmas Walk (`d2Bvk0dojfQ`) | `1.74 Mbps` (`248`) | **`4.76 Mbps`** (`270` HLS) | **2.7x** |
 
 ### 1. Game Trailer: Grand Theft Auto VI Trailer 1 (`00:00:46`)
@@ -54,12 +54,12 @@ Storefront text (`WHAT'S COOKING`, `305 555 0127`) smears into unreadable green 
   <img src="assets/comparison_gta.png" alt="Grand Theft Auto VI Trailer 1: Same-Resolution 1080p Comparison (1.67 Mbps vs 4.69 Mbps)" width="860" />
 </div>
 
-### 2. Anime Trailer: Demon Slayer Infinity Castle (`00:01:18`)
+### 2. Anime Trailer: Weathering With You (`00:00:34`)
 
-YouTube's 0.56 Mbps web stream blurs away fine hand-drawn ink hatching inside hair and brow shading, while Amoria automatically unlocks the 5.67 Mbps Enhanced HLS stream (`616`) with every pen line intact.
+Captured using the exact same `VP9` codec at identical `1920 x 1080` resolution. YouTube's 1.52 Mbps web stream softens the Japanese wall signage, rain streaks, and background wood grain, while Amoria automatically unlocks the 4.40 Mbps Enhanced VP9 HLS stream (`616`) with noticeably cleaner lettering and rain detail.
 
 <div align="center">
-  <img src="assets/comparison_anime.png" alt="Demon Slayer Infinity Castle Trailer: Same-Resolution 1080p Comparison (0.56 Mbps vs 5.67 Mbps)" width="860" />
+  <img src="assets/comparison_anime.png" alt="Weathering With You Official Trailer: Same-Resolution 1080p VP9 Comparison (1.52 Mbps vs 4.40 Mbps)" width="860" />
 </div>
 
 ### 3. Christmas City Tour: New York Holiday Walk (`00:10:05`)
