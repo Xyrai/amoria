@@ -11,7 +11,7 @@
 
 **Dark-themed native desktop YouTube client built for maximum bitrate playback.**
 
-[Download Latest Release](https://github.com/Xyrai/amoria/releases/latest) · [Quality Comparison](#bitrate-comparison) · [Build from Source](#build-from-source)
+[Download Latest Release](https://github.com/Xyrai/amoria/releases/latest) · [Why Amoria](#why-amoria) · [Quality Comparison](#same-resolution-bitrate-comparison) · [Build from Source](#build-from-source)
 
 </div>
 
@@ -23,23 +23,34 @@
 
 ---
 
-## Bitrate Comparison
+## Why Amoria?
 
-YouTube's default web player aggressively compresses streams, often serving 1080p at just **1 to 3 Mbps**. Amoria automatically selects the highest-bitrate unthrottled stream available (up to **4x higher bitrate** on 1080p anime trailers and **18 to 50+ Mbps** on 4K uploads), paired with the original audio track instead of AI auto-dubs.
-
-Example captured from the exact same frame (`00:00:44`) of the **Kagurabachi Official Trailer** (`h3oz5l1aq2I`):
-
-| Metric | Standard YouTube 1080p (`399`) | Amoria Max-Bitrate (`270` HLS) |
+| | YouTube Web (Browser) | Amoria Desktop |
 | :--- | :--- | :--- |
-| **Resolution** | `1920 x 1080` | `1920 x 1080` |
-| **Video Bitrate** | **1.18 Mbps** | **4.71 Mbps** (**4x bitrate**) |
-| **Detail Preservation** | Fine painted water strokes smear flat | Crisp blade grain and watercolor brush texture |
+| **1080p Bitrate** | ~1.2 to 2 Mbps by default (`Enhanced Bitrate` locked behind Premium) | Automatically pulls ~4.5 to 8 Mbps Enhanced / HLS streams for free |
+| **4K Stream Choice** | Defaults to Auto 1080p or lower-bitrate DASH encodes (`~10 Mbps` AV1) | Locks onto the highest-bitrate unthrottled 4K HLS stream (`19 to 50+ Mbps`) |
+| **Video Renderer** | Browser `<video>` player with basic scaling and dark-scene banding | GPU-accelerated `mpv` with `high-quality` scaling, debanding, and dithering |
+| **Audio Track** | Forces AI auto-dubbed audio on many international uploads | Automatically prioritizes the creator's original audio track |
+| **4K & Long VODs** | Single-stream throttling and browser buffering stalls | Chunked HLS playback starting in ~2 seconds with fast scrubbing |
+| **Ads & Footprint** | Pre-roll/mid-roll ads and 1 to 2 GB of browser RAM | Zero ads in a lightweight native Rust + Tauri window |
+
+---
+
+## Same-Resolution Bitrate Comparison
+
+Both frames below are captured at the **exact same `1920 x 1080` resolution** from the exact same frame (`00:00:46`) of **Grand Theft Auto VI Trailer 1** (`QdBZY2fkU-0`):
+
+| Metric | YouTube Web 1080p (`248`) | Amoria Max-Bitrate 1080p (`270` HLS) |
+| :--- | :--- | :--- |
+| **Resolution** | `1920 x 1080` | `1920 x 1080` *(identical)* |
+| **Video Bitrate** | **1.67 Mbps** | **4.69 Mbps** (**2.8x bitrate**) |
+| **Detail Preservation** | `305 555 0127` dissolves into smeared green blocks | `WHAT'S COOKING` and `305 555 0127` stay clean and legible |
 
 <div align="center">
-  <img src="assets/comparison.png" alt="Kagurabachi Official Trailer: Standard 1080p (1.18 Mbps) vs Amoria Max-Bitrate (4.71 Mbps)" width="860" />
+  <img src="assets/comparison.png" alt="Grand Theft Auto VI Trailer 1: Same-Resolution 1080p Comparison (1.67 Mbps vs 4.69 Mbps)" width="860" />
 </div>
 
-*(On 4K uploads, Amoria automatically pulls unthrottled 2160p VP9/AV1 HLS streams at 18 to 50+ Mbps, starting in ~2 seconds via GPU-accelerated `mpv`.)*
+*(On 4K uploads like this trailer, Amoria goes even further and automatically selects the `19.25 Mbps` 2160p VP9 HLS stream `625` instead of YouTube's `10.65 Mbps` 4K AV1 DASH stream `401`, rendered through GPU-accelerated `mpv`.)*
 
 ---
 
