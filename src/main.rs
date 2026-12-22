@@ -3,10 +3,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(windows)]
 fn no_window(cmd: &mut Command) -> &mut Command {
@@ -66,6 +67,8 @@ struct AppConfig {
     auto_mpv_long: bool,     // auto-use mpv for >30m videos and live streams
     #[serde(default)]
     anime_mode: bool,        // real-time mpv GPU shaders (Anime4K + deband)
+    #[serde(default)]
+    download_dir: String,    // optional custom download folder
 }
 
 impl Default for AppConfig {
@@ -78,8 +81,21 @@ impl Default for AppConfig {
             cookies_file: String::new(),
             auto_mpv_long: true,
             anime_mode: false,
+            download_dir: String::new(),
         }
     }
+}
+
+fn resolved_download_dir(cfg: &AppConfig) -> PathBuf {
+    let dir = if !cfg.download_dir.trim().is_empty() {
+        PathBuf::from(cfg.download_dir.trim())
+    } else {
+        dirs::download_dir()
+            .unwrap_or_else(data_dir)
+            .join("Amoria")
+    };
+    let _ = fs::create_dir_all(&dir);
+    dir
 }
 
 const SHADER_CLAMP: &str = include_str!("../shaders/Anime4K_Clamp_Highlights.glsl");
@@ -407,6 +423,77 @@ fn find_mpv() -> Option<PathBuf> {
     None
 }
 
+fn find_ffmpeg() -> Option<PathBuf> {
+    if let Some(p) = which_on_path("ffmpeg") {
+        return Some(p);
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            let l = PathBuf::from(&local);
+            let link = l.join("Microsoft").join("WinGet").join("Links").join("ffmpeg.exe");
+            if link.is_file() {
+                return Some(link);
+            }
+            let pkgs = l.join("Microsoft").join("WinGet").join("Packages");
+            if let Ok(entries) = fs::read_dir(&pkgs) {
+                for ent in entries.flatten() {
+                    if ent.file_name().to_string_lossy().to_lowercase().contains("ffmpeg") {
+                        if let Ok(sub) = fs::read_dir(ent.path()) {
+                            for s in sub.flatten() {
+                                let cand = s.path().join("bin").join("ffmpeg.exe");
+                                if cand.is_file() {
+                                    return Some(cand);
+                                }
+                            }
+                        }
+                        let direct = ent.path().join("bin").join("ffmpeg.exe");
+                        if direct.is_file() {
+                            return Some(direct);
+                        }
+                    }
+                }
+            }
+        }
+        for p in [r"C:\ffmpeg\bin\ffmpeg.exe", r"C:\Program Files\ffmpeg\bin\ffmpeg.exe"] {
+            let pb = PathBuf::from(p);
+            if pb.is_file() {
+                return Some(pb);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        for p in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"] {
+            let pb = PathBuf::from(p);
+            if pb.is_file() {
+                return Some(pb);
+            }
+        }
+    }
+    None
+}
+
+fn get_ffmpeg_version() -> Option<String> {
+    let bin = find_ffmpeg()?;
+    let mut cmd = Command::new(bin);
+    cmd.arg("-version");
+    no_window(&mut cmd);
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let first = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .next()
+        .unwrap_or("")
+        .to_string();
+    first
+        .split_whitespace()
+        .nth(2)
+        .map(|s| s.split('-').next().unwrap_or(s).to_string())
+}
+
 fn get_ytdlp_version() -> Option<String> {
     let bin = find_ytdlp()?;
     let mut cmd = bin.command();
@@ -565,9 +652,12 @@ async fn get_state() -> Result<Value, String> {
         let mpv_path = find_mpv();
         let mpv_ver = get_mpv_version();
         let ytdlp_ver = get_ytdlp_version();
+        let ffmpeg_ver = get_ffmpeg_version();
+        let dl_dir = resolved_download_dir(&cfg);
         json!({
             "ok": true,
             "config": cfg,
+            "download_dir": dl_dir.to_string_lossy().to_string(),
             "signed_in": has_builtin_session(),
             "channels": load_channels(),
             "history": load_history(),
@@ -576,6 +666,7 @@ async fn get_state() -> Result<Value, String> {
                 "mpv_available": mpv_path.is_some(),
                 "mpv_version": mpv_ver,
                 "mpv_path": mpv_path.map(|p| p.to_string_lossy().to_string()),
+                "ffmpeg_version": ffmpeg_ver,
             }
         })
     })
@@ -1264,8 +1355,223 @@ fn save_settings(payload: Value) -> Result<Value, String> {
     if let Some(b) = payload.get("anime_mode").and_then(|x| x.as_bool()) {
         cfg.anime_mode = b;
     }
+    if let Some(s) = payload.get("download_dir").and_then(|x| x.as_str()) {
+        cfg.download_dir = s.trim().to_string();
+    }
     save_config_struct(&cfg);
-    Ok(json!({ "ok": true, "config": cfg }))
+    let dl_dir = resolved_download_dir(&cfg);
+    Ok(json!({ "ok": true, "config": cfg, "download_dir": dl_dir.to_string_lossy().to_string() }))
+}
+
+#[tauri::command]
+async fn download_video(
+    app: AppHandle,
+    url: String,
+    video_format_id: Option<String>,
+    audio_format_id: Option<String>,
+    stream_label: Option<String>,
+) -> Result<Value, String> {
+    let raw_url = url.trim().to_string();
+    if raw_url.is_empty() {
+        return Err("Missing video URL.".to_string());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let bin = find_ytdlp().ok_or_else(|| "yt-dlp is not installed.".to_string())?;
+        let cfg = load_config();
+        let out_dir = resolved_download_dir(&cfg);
+        let out_tmpl = out_dir.join("%(title).120B [%(id)s].%(ext)s");
+
+        let vf = video_format_id.unwrap_or_default().trim().to_string();
+        let af = audio_format_id.unwrap_or_default().trim().to_string();
+        let fmt_spec = match (vf.is_empty(), af.is_empty()) {
+            (false, false) => format!("{vf}+{af}/{vf}+bestaudio/bestvideo+bestaudio/best"),
+            (false, true) => format!("{vf}+bestaudio/{vf}/best"),
+            (true, false) => format!("bestvideo+{af}/bestvideo+bestaudio/best"),
+            (true, true) => "bestvideo+bestaudio/best".to_string(),
+        };
+
+        let mut cmd = bin.command();
+        cmd.args([
+            "-f",
+            &fmt_spec,
+            "--no-playlist",
+            "--no-warnings",
+            "--newline",
+            "--progress",
+            "--merge-output-format",
+            "mp4",
+            "--progress-template",
+            "download:AMORIA_PROG|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
+            "--print",
+            "after_move:AMORIA_FILE|%(filepath)s",
+            "-o",
+            &out_tmpl.to_string_lossy(),
+        ]);
+
+        if let Some(ff) = find_ffmpeg() {
+            if let Some(parent) = ff.parent() {
+                cmd.args(["--ffmpeg-location", &parent.to_string_lossy()]);
+            }
+        }
+
+        if has_builtin_session() {
+            cmd.args(["--cookies", &builtin_cookies_file().to_string_lossy()]);
+        } else if !cfg.cookies_file.trim().is_empty() && PathBuf::from(cfg.cookies_file.trim()).is_file() {
+            cmd.args(["--cookies", cfg.cookies_file.trim()]);
+        } else if !cfg.cookies_browser.trim().is_empty() && cfg.cookies_browser.trim().to_lowercase() != "none" {
+            cmd.args(["--cookies-from-browser", cfg.cookies_browser.trim()]);
+        }
+
+        cmd.arg(&raw_url);
+        cmd.stdout(Stdio::piped());
+        cmd.stderr(Stdio::piped());
+        no_window(&mut cmd);
+
+        let _ = app.emit(
+            "download-progress",
+            json!({
+                "stage": "starting",
+                "percent": "0%",
+                "speed": "",
+                "eta": "",
+                "label": stream_label.clone().unwrap_or_default(),
+            }),
+        );
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Failed to start yt-dlp download: {e}"))?;
+
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let stderr_handle = std::thread::spawn(move || {
+            let mut buf = String::new();
+            if let Some(err) = stderr {
+                let reader = BufReader::new(err);
+                for line in reader.lines().map_while(Result::ok) {
+                    if !buf.is_empty() {
+                        buf.push('\n');
+                    }
+                    buf.push_str(&line);
+                }
+            }
+            buf
+        });
+
+        let mut saved_path: Option<String> = None;
+        if let Some(out) = stdout {
+            let reader = BufReader::new(out);
+            for line in reader.lines().map_while(Result::ok) {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("AMORIA_PROG|") {
+                    let parts: Vec<&str> = rest.split('|').collect();
+                    let pct = parts.first().copied().unwrap_or("").trim();
+                    let spd = parts.get(1).copied().unwrap_or("").trim();
+                    let eta = parts.get(2).copied().unwrap_or("").trim();
+                    let _ = app.emit(
+                        "download-progress",
+                        json!({
+                            "stage": "downloading",
+                            "percent": pct,
+                            "speed": spd,
+                            "eta": eta,
+                        }),
+                    );
+                } else if let Some(fp) = trimmed.strip_prefix("AMORIA_FILE|") {
+                    let f = fp.trim();
+                    if !f.is_empty() {
+                        saved_path = Some(f.to_string());
+                    }
+                } else if trimmed.contains("[Merger]") || trimmed.contains("Merging formats") {
+                    let _ = app.emit(
+                        "download-progress",
+                        json!({
+                            "stage": "merging",
+                            "percent": "100%",
+                            "speed": "",
+                            "eta": "",
+                        }),
+                    );
+                }
+            }
+        }
+
+        let status = child
+            .wait()
+            .map_err(|e| format!("Download interrupted: {e}"))?;
+        let err_text = stderr_handle.join().unwrap_or_default();
+
+        if !status.success() {
+            let msg = err_text
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("Video download failed.")
+                .to_string();
+            return Err(msg);
+        }
+
+        let filename = saved_path
+            .as_deref()
+            .and_then(|p| PathBuf::from(p).file_name().map(|n| n.to_string_lossy().to_string()))
+            .unwrap_or_else(|| "video.mp4".to_string());
+
+        Ok(json!({
+            "ok": true,
+            "path": saved_path,
+            "filename": filename,
+            "dir": out_dir.to_string_lossy().to_string(),
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn browse_download_dir() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let chosen = rfd::FileDialog::new()
+            .set_title("Choose Amoria download folder")
+            .pick_folder()
+            .map(|p| p.to_string_lossy().to_string());
+        if let Some(ref p) = chosen {
+            let mut cfg = load_config();
+            cfg.download_dir = p.clone();
+            save_config_struct(&cfg);
+        }
+        Ok(json!({ "ok": true, "path": chosen }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_download_folder() -> Result<Value, String> {
+    let cfg = load_config();
+    let dir = resolved_download_dir(&cfg);
+    #[cfg(windows)]
+    {
+        Command::new("explorer")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {e}"))?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {e}"))?;
+    }
+    Ok(json!({ "ok": true, "dir": dir.to_string_lossy().to_string() }))
 }
 
 #[tauri::command]
@@ -1457,6 +1763,9 @@ fn main() {
             load_channel,
             resolve_video,
             play_in_mpv,
+            download_video,
+            browse_download_dir,
+            open_download_folder,
             toggle_channel,
             clear_history,
             save_settings,

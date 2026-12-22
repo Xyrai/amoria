@@ -7,7 +7,9 @@ const state = {
     cookies_file: "",
     auto_mpv_long: true,
     anime_mode: false,
+    download_dir: "",
   },
+  downloading: false,
   engines: {
     mpv_available: false,
   },
@@ -437,6 +439,7 @@ async function loadState() {
     $("#diag-mpv").textContent = state.engines.mpv_available
       ? state.engines.mpv_version || "Installed"
       : "Not installed";
+    $("#diag-ffmpeg").textContent = state.engines.ffmpeg_version || "Not found";
     $("#diag-mpv-path").textContent = state.engines.mpv_path || "Not found";
 
     setActiveGroup("#set-player-group", "player", state.config.player_mode);
@@ -444,6 +447,7 @@ async function loadState() {
     setActiveGroup("#set-height-group", "height", state.config.max_height);
     $("#set-cookies-select").value = state.config.cookies_browser || "none";
     $("#set-cookies-file").value = state.config.cookies_file || "";
+    $("#set-download-dir").value = data.download_dir || state.config.download_dir || "";
     $("#set-auto-mpv-long").checked = state.config.auto_mpv_long !== false;
 
     updateAnimeModeUI();
@@ -665,6 +669,63 @@ async function launchMpv(explicitStart = null, overrideV = null, overrideA = nul
   }
 }
 
+async function downloadCurrentVideo() {
+  const v = state.currentVideo;
+  if (!v || !v.url) return;
+  if (state.downloading) {
+    toast("A download is already in progress.");
+    return;
+  }
+
+  const vs = state.selectedVideoStream || v.selected_mpv_video || v.selected_video;
+  const as = state.selectedAudioStream || v.selected_mpv_audio || v.selected_audio;
+  const label = [vs?.label, as?.label].filter(Boolean).join(" + ");
+
+  state.downloading = true;
+  const btn = $("#btn-download-video");
+  btn.disabled = true;
+  btn.textContent = "Starting...";
+  setStatus("DOWNLOADING", `Downloading ${v.title}...`, "loading", label);
+
+  try {
+    const res = await invoke("download_video", {
+      url: v.url,
+      videoFormatId: vs?.format_id || null,
+      audioFormatId: vs?.has_audio ? null : as?.format_id || null,
+      streamLabel: label,
+    });
+    setStatus("SAVED", `Saved ${res.filename}`, "live", label);
+    toast(`Saved: ${res.filename}`);
+  } catch (e) {
+    setStatus("ERROR", e.message, "error");
+    toast(e.message, true);
+  } finally {
+    state.downloading = false;
+    btn.disabled = false;
+    btn.textContent = "Download";
+  }
+}
+
+function setupDownloadProgressListener() {
+  const listen = window.__TAURI__?.event?.listen;
+  if (!listen) return;
+  listen("download-progress", (ev) => {
+    if (!state.downloading) return;
+    const p = ev.payload || {};
+    const btn = $("#btn-download-video");
+    if (p.stage === "merging") {
+      btn.textContent = "Merging...";
+      setStatus("MERGING", "Merging high-bitrate video and audio into MP4...", "loading", null);
+    } else if (p.stage === "downloading" && p.percent) {
+      btn.textContent = p.percent;
+      const details = [p.percent, p.speed, p.eta ? `ETA ${p.eta}` : ""]
+        .filter((x) => x && x !== "Unknown" && x !== "N/A")
+        .join(" · ");
+      setStatus("DOWNLOADING", `Downloading (${details})`, "loading", null);
+    }
+  }).catch(() => {});
+}
+
 /* ---------- Events ---------- */
 function bindEvents() {
   $("#titlebar").addEventListener("mousedown", (e) => {
@@ -830,6 +891,33 @@ function bindEvents() {
       browseChannel(state.currentVideo.channel_url, state.currentVideo.channel);
     }
   });
+  $("#btn-download-video").addEventListener("click", () => downloadCurrentVideo());
+  $("#btn-open-dl-folder").addEventListener("click", async () => {
+    try {
+      await invoke("open_download_folder");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  });
+  $("#btn-browse-dl-dir").addEventListener("click", async () => {
+    try {
+      const res = await invoke("browse_download_dir");
+      if (res.path) {
+        $("#set-download-dir").value = res.path;
+        state.config.download_dir = res.path;
+        toast("Download folder updated.");
+      }
+    } catch (e) {
+      toast(e.message, true);
+    }
+  });
+  $("#btn-open-dl-dir-settings").addEventListener("click", async () => {
+    try {
+      await invoke("open_download_folder");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  });
   $("#btn-save-channel").addEventListener("click", async () => {
     const v = state.currentVideo;
     if (!v || !v.channel_url) return;
@@ -936,4 +1024,5 @@ function bindEvents() {
 }
 
 bindEvents();
+setupDownloadProgressListener();
 loadState();

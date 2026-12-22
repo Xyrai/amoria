@@ -163,6 +163,8 @@
                   <div class="am-stat-well flex-1" id="watch-channel-name">-</div>
                   <button id="btn-browse-channel" class="am-btn silver sm">View Uploads</button>
                   <button id="btn-save-channel" class="am-btn lime sm">Save Channel</button>
+                  <button id="btn-download-video" class="am-btn orange sm" title="Download this video at the selected quality and audio">Download</button>
+                  <button id="btn-open-dl-folder" class="am-btn silver sm" title="Open download folder">Folder</button>
                 </div>
               </div>
             </section>
@@ -256,6 +258,15 @@
                   <button id="btn-clear-cookies" class="am-btn silver sm" title="Clear file">×</button>
                 </div>
 
+                <div class="am-row">
+                  <span class="am-pill">SAVE TO</span>
+                  <div class="am-input-well flex-1">
+                    <input id="set-download-dir" type="text" placeholder="Default: Downloads/Amoria" readonly />
+                  </div>
+                  <button id="btn-browse-dl-dir" class="am-btn silver sm">Browse</button>
+                  <button id="btn-open-dl-dir-settings" class="am-btn silver sm">Open</button>
+                </div>
+
                 <label class="am-check-line" for="set-auto-mpv-long">
                   <input type="checkbox" id="set-auto-mpv-long" checked />
                   <span>Auto-launch mpv for long videos (&gt;30m) and live streams (faster start)</span>
@@ -285,6 +296,10 @@
                 <div class="am-row">
                   <span class="am-pill">MPV</span>
                   <div class="am-stat-well flex-1" id="diag-mpv">Checking...</div>
+                </div>
+                <div class="am-row">
+                  <span class="am-pill">FFMPEG</span>
+                  <div class="am-stat-well flex-1" id="diag-ffmpeg">Checking...</div>
                 </div>
                 <div class="am-row">
                   <span class="am-pill">MPV PATH</span>

@@ -81,6 +81,7 @@ In moving night street scenes with crowds and storefronts, YouTube's 1.74 Mbps s
 | **⚡** | **Auto Max-Bitrate Engine** | Picks the highest resolution and bitrate stream (`4K`/`1440p`/`1080p` `AV1`, `VP9`, or `H.264`) plus highest-bitrate audio automatically. |
 | **🚀** | **Unthrottled HLS + `mpv` GPU** | Uses chunked HLS streams with GPU-accelerated `mpv` and high-quality scaling for instant startup on 4K videos, long VODs, and live streams. |
 | **✨** | **Built-in Anime Mode (`Anime4K`)** | One-click toggle enables real-time `mpv` GPU shaders (debanding + embedded `Anime4K` neural line restoration and upscaling) with zero manual setup. |
+| **💾** | **One-Click Quality Download** | Save the currently open video directly as an `.mp4` at your exact selected video quality and original audio track with live progress and custom folder selection. |
 | **🎧** | **Original Audio Priority** | Automatically selects the creator's original audio track instead of YouTube's AI auto-dubbed tracks. |
 | **📺** | **Built-in Player + Stream Switcher** | Watch directly inside Amoria with seek, volume, speed, fullscreen, and a live codec/bitrate dropdown, or jump into `mpv` at the exact timestamp. |
 | **🔍** | **Search, Channels & Feeds** | Search videos, click any channel name or type `@handle` to browse recent uploads and live VODs, save favorite channels, and keep local watch history. |
