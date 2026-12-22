@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Amoria</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="am-shell">
+    <div class="am-window">
+      <!-- Native Draggable Title Bar -->
+      <header class="am-titlebar" id="titlebar" data-tauri-drag-region>
+        <div class="am-titlebar-left" data-tauri-drag-region>
+          <svg class="am-app-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <polygon points="16,3 29,16 16,29 3,16" fill="url(#amGem)" stroke="#7a1b12" stroke-width="1.4" stroke-linejoin="round"/>
+            <polygon points="13,11 22,16 13,21" fill="#ffffff"/>
+            <defs>
+              <linearGradient id="amGem" x1="16" y1="3" x2="16" y2="29" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ffc857"/>
+                <stop offset="100%" stop-color="#e04334"/>
+              </linearGradient>
+            </defs>
+          </svg>
+          <span class="am-app-name" data-tauri-drag-region>Amoria</span>
+        </div>
+
+        <div class="am-win-controls">
+          <button class="am-win-btn" id="btn-win-min" title="Minimize" aria-label="Minimize">
+            <svg viewBox="0 0 12 12"><line x1="2" y1="6.5" x2="10" y2="6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
+          <button class="am-win-btn" id="btn-win-max" title="Maximize" aria-label="Maximize">
+            <svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" fill="none" stroke="currentColor" stroke-width="1.5" rx="0.8"/></svg>
+          </button>
+          <button class="am-win-btn close" id="btn-win-close" title="Close" aria-label="Close">
+            <svg viewBox="0 0 12 12"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Dark Inner Panel -->
+      <div class="am-inner">
+        <!-- Folder Tabs -->
+        <nav class="am-tabs">
+          <button class="am-tab active" data-view="browse">BROWSE</button>
+          <button class="am-tab" data-view="watch">WATCH</button>
+          <button class="am-tab" data-view="channels">CHANNELS <span id="channels-count" class="am-tab-count hidden">0</span></button>
+          <button class="am-tab" data-view="history">HISTORY <span id="history-count" class="am-tab-count hidden">0</span></button>
+          <button class="am-tab" data-view="settings">SETTINGS</button>
+        </nav>
+
+        <!-- TAB 1: BROWSE -->
+        <main id="view-browse" class="am-pane active">
+          <section class="am-section">
+            <div class="am-sec-head">
+              <span class="am-sec-bullet"></span>
+              <span>SEARCH YOUTUBE</span>
+              <span class="am-sec-hint" id="browse-mode-hint">Auto Max Bitrate</span>
+            </div>
+            <div class="am-sec-body">
+              <div class="am-row">
+                <span class="am-pill">SEARCH</span>
+                <div class="am-input-well flex-1">
+                  <input id="search-input" type="text" placeholder="Search videos, type @channelhandle, or paste a YouTube video / channel URL..." autocomplete="off" spellcheck="false" />
+                  <button id="btn-search-clear" class="am-clear-x hidden" title="Clear">×</button>
+                </div>
+                <button id="btn-search" class="am-btn orange">Search</button>
+              </div>
+              <div class="am-quick-row">
+                <span class="am-quick-label">My Feeds:</span>
+                <button id="btn-signin-browse" class="am-chip signin" title="Sign in directly inside Amoria to load your YouTube feeds">Sign in to YouTube</button>
+                <button class="am-chip feed" data-feed="recommended" title="Your YouTube Home Recommendations">★ Recommended</button>
+                <button class="am-chip feed" data-feed="subscriptions" title="Newest uploads from your Subscriptions">★ Subscriptions</button>
+                <button class="am-chip feed" data-feed="watchlater" title="Your YouTube Watch Later list">★ Watch Later</button>
+                <span class="am-quick-sep">|</span>
+                <button class="am-chip" data-query="4K 60fps HDR showcase">4K HDR</button>
+                <button class="am-chip" data-query="PC gaming 4K 60fps gameplay">Gaming 4K</button>
+                <button class="am-chip" data-query="tech review 4K">Tech</button>
+                <button class="am-chip" data-query="live concert session 4K">Music</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="am-section flex-fill">
+            <div class="am-sec-head">
+              <span class="am-sec-bullet"></span>
+              <span id="results-title">RESULTS</span>
+              <div id="channel-bar-actions" class="am-head-actions hidden">
+                <button id="btn-ch-tab-videos" class="am-head-btn active">Videos</button>
+                <button id="btn-ch-tab-streams" class="am-head-btn">Streams</button>
+                <button id="btn-ch-bar-save" class="am-head-btn accent">Save Channel</button>
+              </div>
+              <span class="am-sec-hint" id="results-count">Ready</span>
+            </div>
+            <div id="results-grid" class="am-grid">
+              <div class="am-empty">
+                Search for any YouTube video, paste a direct YouTube URL, or click a quick feed above to browse in maximum bitrate.
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- TAB 2: WATCH -->
+        <main id="view-watch" class="am-pane">
+          <div id="watch-empty" class="am-section flex-fill">
+            <div class="am-sec-head">
+              <span class="am-sec-bullet"></span>
+              <span>PLAYER</span>
+            </div>
+            <div class="am-empty">
+              Select a video from Browse, Channels, or History to stream at the highest available bitrate.
+            </div>
+          </div>
+
+          <div id="watch-active" class="am-watch-layout hidden">
+            <!-- Video Stage -->
+            <div class="am-stage-wrap" id="player-stage">
+              <video id="video-el" playsinline preload="metadata"></video>
+              <audio id="audio-el" preload="metadata"></audio>
+              <div id="player-loading" class="am-stage-overlay hidden">
+                <div class="am-overlay-box">
+                  <span id="player-loading-msg">Buffering high-bitrate stream...</span>
+                  <button id="btn-overlay-mpv" class="am-btn orange hidden">Open in mpv (Fast Start)</button>
+                </div>
+              </div>
+
+              <!-- Custom Sleek Controls Bar -->
+              <div class="am-controls">
+                <button id="ctrl-play" class="am-ctrl-btn" title="Play / Pause">▶</button>
+                <span id="ctrl-time" class="am-ctrl-time">0:00 / 0:00</span>
+                <input id="ctrl-seek" class="am-seek" type="range" min="0" max="1000" value="0" />
+                <button id="ctrl-mute" class="am-ctrl-btn" title="Mute">🔊</button>
+                <input id="ctrl-vol" class="am-vol" type="range" min="0" max="1" step="0.02" value="1" />
+                <select id="ctrl-speed" class="am-ctrl-select" title="Playback Speed">
+                  <option value="0.75">0.75x</option>
+                  <option value="1" selected>1x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2x</option>
+                </select>
+                <button id="ctrl-fs" class="am-ctrl-btn" title="Fullscreen">⛶</button>
+              </div>
+            </div>
+
+            <!-- Stream Telemetry & Video Meta -->
+            <section class="am-section">
+              <div class="am-sec-head">
+                <span class="am-sec-bullet"></span>
+                <span id="watch-title">Video Title</span>
+                <span class="am-sec-hint" id="watch-views"></span>
+              </div>
+              <div class="am-sec-body compact-gap">
+                <div class="am-row">
+                  <span class="am-pill">VIDEO</span>
+                  <select id="stream-video-select" class="am-select flex-1"></select>
+                  <span class="am-pill sm">AUDIO</span>
+                  <select id="stream-audio-select" class="am-select audio-sel"></select>
+                  <button id="btn-open-mpv" class="am-btn blue">Play in mpv</button>
+                </div>
+                <div class="am-row">
+                  <span class="am-pill">CHANNEL</span>
+                  <div class="am-stat-well flex-1" id="watch-channel-name">-</div>
+                  <button id="btn-browse-channel" class="am-btn silver sm">View Uploads</button>
+                  <button id="btn-save-channel" class="am-btn lime sm">Save Channel</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+
+        <!-- TAB 3: CHANNELS -->
+        <main id="view-channels" class="am-pane">
+          <section class="am-section flex-fill">
+            <div class="am-sec-head">
+              <span class="am-sec-bullet"></span>
+              <span>SAVED CHANNELS</span>
+            </div>
+            <div id="channels-list" class="am-list"></div>
+          </section>
+        </main>
+
+        <!-- TAB 4: HISTORY -->
+        <main id="view-history" class="am-pane">
+          <section class="am-section flex-fill">
+            <div class="am-sec-head">
+              <span class="am-sec-bullet"></span>
+              <span>WATCH HISTORY</span>
+              <button id="btn-clear-history" class="am-head-btn">Clear</button>
+            </div>
+            <div id="history-list" class="am-list"></div>
+          </section>
+        </main>
+
+        <!-- TAB 5: SETTINGS -->
+        <main id="view-settings" class="am-pane">
+          <div class="am-two-col">
+            <section class="am-section">
+              <div class="am-sec-head">
+                <span class="am-sec-bullet"></span>
+                <span>PLAYBACK &amp; BITRATE</span>
+              </div>
+              <div class="am-sec-body stat-rows">
+                <div class="am-row">
+                  <span class="am-pill">PLAYER</span>
+                  <div class="am-btn-group" id="set-player-group">
+                    <button class="am-opt active" data-player="builtin">Built-in Player</button>
+                    <button class="am-opt" data-player="mpv">mpv GPU Player</button>
+                  </div>
+                </div>
+
+                <div class="am-row">
+                  <span class="am-pill">CODEC</span>
+                  <div class="am-btn-group" id="set-codec-group">
+                    <button class="am-opt active" data-codec="auto">Max Bitrate</button>
+                    <button class="am-opt" data-codec="av1">AV1</button>
+                    <button class="am-opt" data-codec="vp9">VP9</button>
+                    <button class="am-opt" data-codec="avc">H.264</button>
+                  </div>
+                </div>
+
+                <div class="am-row">
+                  <span class="am-pill">MAX RES</span>
+                  <div class="am-btn-group" id="set-height-group">
+                    <button class="am-opt active" data-height="0">Uncapped</button>
+                    <button class="am-opt" data-height="2160">4K</button>
+                    <button class="am-opt" data-height="1440">1440p</button>
+                    <button class="am-opt" data-height="1080">1080p</button>
+                  </div>
+                </div>
+
+                <div class="am-row">
+                  <span class="am-pill">ACCOUNT</span>
+                  <div class="am-stat-well flex-1" id="yt-account-status">Not signed in</div>
+                  <button id="btn-yt-signin" class="am-btn orange sm">Sign in to YouTube</button>
+                  <button id="btn-yt-signout" class="am-btn silver sm hidden">Sign Out</button>
+                </div>
+
+                <div class="am-row">
+                  <span class="am-pill">COOKIES</span>
+                  <select id="set-cookies-select" class="am-select flex-1">
+                    <option value="none">None (Guest)</option>
+                    <option value="firefox">Firefox</option>
+                    <option value="chrome">Google Chrome (close Chrome first on Windows)</option>
+                    <option value="edge">Microsoft Edge (close Edge first on Windows)</option>
+                    <option value="brave">Brave</option>
+                  </select>
+                </div>
+
+                <div class="am-row">
+                  <span class="am-pill">FILE</span>
+                  <div class="am-input-well flex-1">
+                    <input id="set-cookies-file" type="text" placeholder="Optional cookies.txt (recommended for Chrome)" readonly />
+                  </div>
+                  <button id="btn-browse-cookies" class="am-btn silver sm">Browse</button>
+                  <button id="btn-clear-cookies" class="am-btn silver sm" title="Clear file">×</button>
+                </div>
+
+                <label class="am-check-line" for="set-auto-mpv-long">
+                  <input type="checkbox" id="set-auto-mpv-long" checked />
+                  <span>Auto-launch mpv for long videos (&gt;30m) and live streams (faster start)</span>
+                </label>
+
+                <div class="am-row" style="justify-content: flex-end; margin-top: 4px;">
+                  <button id="btn-save-settings" class="am-btn lime">Save Settings</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="am-section">
+              <div class="am-sec-head">
+                <span class="am-sec-bullet"></span>
+                <span>ENGINES</span>
+              </div>
+              <div class="am-sec-body stat-rows">
+                <div class="am-row">
+                  <span class="am-pill">YT-DLP</span>
+                  <div class="am-stat-well flex-1" id="diag-ytdlp">Checking...</div>
+                </div>
+                <div class="am-row">
+                  <span class="am-pill">MPV</span>
+                  <div class="am-stat-well flex-1" id="diag-mpv">Checking...</div>
+                </div>
+                <div class="am-row">
+                  <span class="am-pill">MPV PATH</span>
+                  <div class="am-stat-well mono flex-1" id="diag-mpv-path">-</div>
+                </div>
+                <div class="am-row" style="justify-content: flex-end; margin-top: 4px;">
+                  <button id="btn-update-ytdlp" class="am-btn blue">Update yt-dlp</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+      </div>
+
+      <!-- Bottom Telemetry Bar -->
+      <footer class="am-statusbar">
+        <span class="am-stage-badge" id="status-badge">READY</span>
+        <span class="am-status-msg" id="status-msg">Enter a search or YouTube link to browse in maximum bitrate</span>
+        <span class="am-status-stream" id="status-stream"></span>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
