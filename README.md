@@ -11,7 +11,7 @@
 
 **Dark-themed native desktop YouTube client built for maximum bitrate playback.**
 
-[Download Latest Release](https://github.com/Xyrai/amoria/releases/latest) · [Why Amoria](#why-amoria) · [Quality Comparison](#same-resolution-bitrate-comparison) · [Build from Source](#build-from-source)
+[Download Latest Release](https://github.com/Xyrai/amoria/releases/latest) · [Why Amoria](#why-amoria) · [Quality Comparisons](#same-resolution-bitrate-comparisons) · [Build from Source](#build-from-source)
 
 </div>
 
@@ -36,21 +36,41 @@
 
 ---
 
-## Same-Resolution Bitrate Comparison
+## Same-Resolution Bitrate Comparisons
 
-Both frames below are captured at the **exact same `1920 x 1080` resolution** from the exact same frame (`00:00:46`) of **Grand Theft Auto VI Trailer 1** (`QdBZY2fkU-0`):
+Every comparison below is captured from the **exact same frame** at the **exact same `1920 x 1080` resolution** on both sides, showing pure bitrate and detail differences with zero resolution tricks.
 
-| Metric | YouTube Web 1080p (`248`) | Amoria Max-Bitrate 1080p (`270` HLS) |
-| :--- | :--- | :--- |
-| **Resolution** | `1920 x 1080` | `1920 x 1080` *(identical)* |
-| **Video Bitrate** | **1.67 Mbps** | **4.69 Mbps** (**2.8x bitrate**) |
-| **Detail Preservation** | `305 555 0127` dissolves into smeared green blocks | `WHAT'S COOKING` and `305 555 0127` stay clean and legible |
+| Category | Source Video | YouTube Web 1080p | Amoria Max-Bitrate 1080p | Bitrate Gain |
+| :--- | :--- | :--- | :--- | :--- |
+| **Game Trailer** | Grand Theft Auto VI Trailer 1 (`QdBZY2fkU-0`) | `1.67 Mbps` (`248`) | **`4.69 Mbps`** (`270` HLS) | **2.8x** |
+| **Anime Trailer** | Demon Slayer: Infinity Castle (`wyiZWYMilgk`) | `0.56 Mbps` (`399`) | **`5.67 Mbps`** (`616` Enhanced HLS) | **10.1x** |
+| **City Walk** | New York Christmas Walk (`d2Bvk0dojfQ`) | `1.74 Mbps` (`248`) | **`4.76 Mbps`** (`270` HLS) | **2.7x** |
+
+### 1. Game Trailer: Grand Theft Auto VI Trailer 1 (`00:00:46`)
+
+Storefront text (`WHAT'S COOKING`, `305 555 0127`) smears into unreadable green blocks on YouTube's 1.67 Mbps web stream while staying clean and legible in Amoria's 4.69 Mbps stream.
 
 <div align="center">
-  <img src="assets/comparison.png" alt="Grand Theft Auto VI Trailer 1: Same-Resolution 1080p Comparison (1.67 Mbps vs 4.69 Mbps)" width="860" />
+  <img src="assets/comparison_gta.png" alt="Grand Theft Auto VI Trailer 1: Same-Resolution 1080p Comparison (1.67 Mbps vs 4.69 Mbps)" width="860" />
 </div>
 
-*(On 4K uploads like this trailer, Amoria goes even further and automatically selects the `19.25 Mbps` 2160p VP9 HLS stream `625` instead of YouTube's `10.65 Mbps` 4K AV1 DASH stream `401`, rendered through GPU-accelerated `mpv`.)*
+### 2. Anime Trailer: Demon Slayer Infinity Castle (`00:01:18`)
+
+YouTube's 0.56 Mbps web stream blurs away fine hand-drawn ink hatching inside hair and brow shading, while Amoria automatically unlocks the 5.67 Mbps Enhanced HLS stream (`616`) with every pen line intact.
+
+<div align="center">
+  <img src="assets/comparison_anime.png" alt="Demon Slayer Infinity Castle Trailer: Same-Resolution 1080p Comparison (0.56 Mbps vs 5.67 Mbps)" width="860" />
+</div>
+
+### 3. Christmas City Tour: New York Holiday Walk (`00:10:05`)
+
+In moving night street scenes with crowds and storefronts, YouTube's 1.74 Mbps stream smears the `SABRETT` street cart sign, clothing patterns, and faces into muddy blobs, while Amoria's 4.76 Mbps stream preserves clean text and sharp street detail.
+
+<div align="center">
+  <img src="assets/comparison_city.png" alt="New York Christmas Walk: Same-Resolution 1080p Comparison (1.74 Mbps vs 4.76 Mbps)" width="860" />
+</div>
+
+*(On 4K uploads like GTA VI and the NYC walk, Amoria goes even further by automatically selecting the highest-bitrate 2160p VP9 HLS stream around `19 Mbps` instead of YouTube's lower-bitrate DASH encodes, rendered through GPU-accelerated `mpv`.)*
 
 ---
 
