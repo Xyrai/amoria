@@ -1,102 +1,45 @@
-<svg width="960" height="260" viewBox="0 0 960 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="960" height="220" viewBox="0 0 960 220" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="amBg" x1="0" y1="0" x2="960" y2="260" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#141821"/>
-      <stop offset="100%" stop-color="#1c212d"/>
-    </linearGradient>
-    <linearGradient id="amGemFill" x1="42" y1="10" x2="42" y2="74" gradientUnits="userSpaceOnUse">
+    <clipPath id="c">
+      <rect width="960" height="220" rx="10"/>
+    </clipPath>
+    <linearGradient id="gem" x1="42" y1="8" x2="42" y2="76" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#ffc456"/>
       <stop offset="100%" stop-color="#e04434"/>
     </linearGradient>
-    <linearGradient id="seekGrad" x1="0" y1="0" x2="290" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#f0890d"/>
-      <stop offset="100%" stop-color="#9146ff"/>
+    <linearGradient id="horizon" x1="0" y1="0" x2="360" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f0890d" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#f0890d" stop-opacity="0.85"/>
+      <stop offset="65%" stop-color="#9146ff" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#9146ff" stop-opacity="0"/>
     </linearGradient>
-    <clipPath id="amClip">
-      <rect x="2" y="2" width="956" height="256" rx="14"/>
-    </clipPath>
     <style>
-      @keyframes liveBlink {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.3; }
+      @keyframes sweep {
+        0% { transform: translateX(-360px); }
+        100% { transform: translateX(960px); }
       }
-      @keyframes eq1 { 0%, 100% { height: 10px; y: 36px; } 50% { height: 28px; y: 18px; } }
-      @keyframes eq2 { 0%, 100% { height: 24px; y: 22px; } 50% { height: 12px; y: 34px; } }
-      @keyframes eq3 { 0%, 100% { height: 16px; y: 30px; } 50% { height: 32px; y: 14px; } }
-      @keyframes eq4 { 0%, 100% { height: 28px; y: 18px; } 50% { height: 14px; y: 32px; } }
-      @keyframes sweepSeek {
-        0% { width: 42px; }
-        70% { width: 256px; }
-        100% { width: 42px; }
-      }
-      .live-pulse { animation: liveBlink 1.8s ease-in-out infinite; }
-      .b1 { animation: eq1 1.4s ease-in-out infinite; }
-      .b2 { animation: eq2 1.2s ease-in-out infinite; }
-      .b3 { animation: eq3 1.5s ease-in-out infinite; }
-      .b4 { animation: eq4 1.3s ease-in-out infinite; }
-      .seek-prog { animation: sweepSeek 7s ease-in-out infinite; }
+      .bar { animation: sweep 7.5s ease-in-out infinite; }
     </style>
   </defs>
 
-  <g clip-path="url(#amClip)">
-    <rect x="2" y="2" width="956" height="256" rx="14" fill="url(#amBg)" stroke="#2c3342" stroke-width="2"/>
-    <line x1="2" y1="50" x2="958" y2="50" stroke="#252b38" stroke-width="1"/>
-    <line x1="572" y1="50" x2="572" y2="258" stroke="#252b38" stroke-width="1"/>
+  <g clip-path="url(#c)">
+    <rect width="960" height="220" fill="#10131a"/>
+    <rect x="0.5" y="0.5" width="959" height="219" rx="10" stroke="#232936"/>
 
-    <!-- Top header bar -->
-    <text x="34" y="31" font-family="'Segoe UI', Tahoma, sans-serif" font-size="12" font-weight="700" letter-spacing="2.2" fill="#f0f4fa">AMORIA</text>
-    <text x="118" y="31" font-family="Consolas, monospace" font-size="10.5" fill="#8b96aa">YOUTUBE · TWITCH · HLS · ANIME MODE</text>
-    <circle class="live-pulse" cx="852" cy="27" r="4" fill="#e91916"/>
-    <text x="864" y="31" font-family="Consolas, monospace" font-size="10.5" font-weight="700" fill="#e4e9f2">AD-FREE 4K</text>
+    <!-- Single cinema-thin amber-to-violet light line -->
+    <line x1="0" y1="186" x2="960" y2="186" stroke="#1d222e" stroke-width="1"/>
+    <rect class="bar" x="0" y="185" width="360" height="2" fill="url(#horizon)"/>
 
-    <!-- Left identity -->
-    <g transform="translate(34, 78)">
-      <rect x="0" y="0" width="84" height="84" rx="18" fill="#12161f" stroke="#31394a" stroke-width="1.5"/>
-      <polygon points="42,12 72,42 42,72 12,42" fill="url(#amGemFill)" stroke="#7a1b12" stroke-width="1.5" stroke-linejoin="round"/>
-      <polygon points="35,31 55,42 35,53" fill="#ffffff"/>
-
-      <text x="106" y="34" font-family="'Segoe UI', Tahoma, sans-serif" font-size="38" font-weight="700" fill="#f0f4fa">Amoria</text>
-      <text x="106" y="61" font-family="'Segoe UI', Arial, sans-serif" font-size="13.5" fill="#9ca7ba">High-bitrate desktop player for YouTube and Twitch.</text>
-
-      <!-- Source pills -->
-      <g transform="translate(106, 86)" font-family="'Segoe UI', Arial, sans-serif" font-size="11" font-weight="700">
-        <rect x="0" y="0" width="86" height="24" rx="5" fill="#f0890d"/>
-        <text x="43" y="16" text-anchor="middle" fill="#ffffff">YouTube</text>
-
-        <rect x="94" y="0" width="76" height="24" rx="5" fill="#8338ec"/>
-        <text x="132" y="16" text-anchor="middle" fill="#ffffff">Twitch</text>
-
-        <rect x="178" y="0" width="96" height="24" rx="5" fill="#232936" stroke="#3b4457" stroke-width="1"/>
-        <text x="226" y="16" text-anchor="middle" fill="#cbd5e1">Live Chat</text>
-
-        <rect x="282" y="0" width="82" height="24" rx="5" fill="#232936" stroke="#3b4457" stroke-width="1"/>
-        <text x="323" y="16" text-anchor="middle" fill="#cbd5e1">Up Next</text>
-      </g>
+    <!-- Amoria diamond emblem -->
+    <g transform="translate(64, 64)">
+      <polygon points="42,6 76,40 42,74 8,40" fill="url(#gem)"/>
+      <polygon points="35,29 55,40 35,51" fill="#ffffff"/>
     </g>
 
-    <!-- Right animated mini stage -->
-    <g transform="translate(602, 74)">
-      <rect x="0" y="0" width="324" height="158" rx="9" fill="#0d1017" stroke="#30384a" stroke-width="1.2"/>
-
-      <!-- Badge row -->
-      <rect x="14" y="14" width="44" height="17" rx="3" fill="#e91916"/>
-      <text x="36" y="26" text-anchor="middle" font-family="Consolas, monospace" font-size="9.5" font-weight="700" fill="#ffffff">LIVE</text>
-      <text x="68" y="26" font-family="Consolas, monospace" font-size="10.5" fill="#a8e036">2160p60 · SOURCE · HLS</text>
-
-      <!-- Animated audio spectrum -->
-      <g transform="translate(132, 46)">
-        <rect class="b1" x="0" y="36" width="8" height="10" rx="2" fill="#f0890d"/>
-        <rect class="b2" x="14" y="22" width="8" height="24" rx="2" fill="#ffad33"/>
-        <rect class="b3" x="28" y="30" width="8" height="16" rx="2" fill="#a970ff"/>
-        <rect class="b4" x="42" y="18" width="8" height="28" rx="2" fill="#57a9d9"/>
-      </g>
-
-      <!-- Animated seek bar -->
-      <g transform="translate(16, 124)">
-        <rect x="0" y="0" width="292" height="6" rx="3" fill="#212735"/>
-        <rect class="seek-prog" x="0" y="0" width="120" height="6" rx="3" fill="url(#seekGrad)"/>
-        <text x="0" y="22" font-family="Consolas, monospace" font-size="9.5" fill="#7d889c">AUTOPLAY NEXT · ANIME MODE · MPV</text>
-      </g>
+    <!-- Clean wordmark -->
+    <g transform="translate(168, 74)">
+      <text x="0" y="42" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="46" font-weight="700" letter-spacing="0.5" fill="#f3f5fa">Amoria</text>
+      <text x="2" y="74" font-family="'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#8994a8">Ad-free 4K desktop player for YouTube and Twitch</text>
     </g>
   </g>
 </svg>
