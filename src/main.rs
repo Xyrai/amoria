@@ -815,6 +815,20 @@ async fn load_twitch_channel(channel: String, tab: Option<String>) -> Result<Val
 }
 
 #[tauri::command]
+async fn check_twitch_live_status(logins: Vec<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || twitch::check_twitch_live_status_sync(logins))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_twitch_emotes(channel_login: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || twitch::fetch_twitch_emotes_sync(channel_login))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn get_recommendations(
     platform: String,
     video_id: Option<String>,
@@ -1962,6 +1976,8 @@ fn main() {
             search_youtube,
             browse_twitch,
             load_twitch_channel,
+            check_twitch_live_status,
+            get_twitch_emotes,
             get_recommendations,
             load_feed,
             load_channel,

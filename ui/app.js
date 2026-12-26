@@ -18,6 +18,9 @@ const state = {
   loginPollTimer: null,
   pendingFeedAfterLogin: null,
   channels: [],
+  twitchLiveMap: {},
+  twitchLiveChecking: false,
+  twitchLiveLastCheck: 0,
   history: [],
   currentVideo: null,
   selectedVideoStream: null,
@@ -39,6 +42,8 @@ const state = {
     channel: "",
     open: false,
     autoScroll: true,
+    emotes: {},
+    emotesChannel: "",
   },
   seeking: false,
   volume: Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1 ? savedVol : 1,
@@ -130,6 +135,9 @@ function canPlayHlsInApp() {
 function switchView(name) {
   $$(".am-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   $$(".am-pane").forEach((p) => p.classList.toggle("active", p.id === `view-${name}`));
+  if (name === "channels") {
+    refreshTwitchLiveStatus(false);
+  }
 }
 
 function setActiveGroup(sel, attr, val) {
@@ -566,6 +574,75 @@ function appendChatMessage(html, isSys = false) {
   }
 }
 
+function parseTwitchEmoteTag(rawTag) {
+  if (!rawTag) return [];
+  const spans = [];
+  for (const group of rawTag.split("/")) {
+    const colon = group.indexOf(":");
+    if (colon <= 0) continue;
+    const id = group.slice(0, colon);
+    const ranges = group.slice(colon + 1).split(",");
+    for (const r of ranges) {
+      const dash = r.indexOf("-");
+      if (dash <= 0) continue;
+      const start = Number(r.slice(0, dash));
+      const end = Number(r.slice(dash + 1));
+      if (Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end >= start) {
+        spans.push({ start, end, id });
+      }
+    }
+  }
+  spans.sort((a, b) => a.start - b.start);
+  return spans;
+}
+
+function buildEmoteImgHtml(url, code) {
+  const safeCode = escapeHtml(code);
+  const safeUrl = escapeHtml(url);
+  return `<img class="am-chat-emote" src="${safeUrl}" alt="${safeCode}" title="${safeCode}" loading="lazy" onerror="this.replaceWith(document.createTextNode(this.alt))" />`;
+}
+
+function renderThirdPartySegment(segment, emoteMap) {
+  if (!segment) return "";
+  if (!emoteMap || !Object.keys(emoteMap).length) {
+    return escapeHtml(segment);
+  }
+  return segment
+    .split(/(\s+)/)
+    .map((tok) => {
+      if (!tok || /^\s+$/.test(tok)) return tok;
+      const url = Object.prototype.hasOwnProperty.call(emoteMap, tok) ? emoteMap[tok] : null;
+      return url ? buildEmoteImgHtml(url, tok) : escapeHtml(tok);
+    })
+    .join("");
+}
+
+function renderChatMessageHtml(text, twitchEmotes, thirdPartyMap) {
+  if (!text) return "";
+  if (!twitchEmotes || !twitchEmotes.length) {
+    return renderThirdPartySegment(text, thirdPartyMap);
+  }
+  const chars = Array.from(text);
+  let cursor = 0;
+  let out = "";
+  for (const em of twitchEmotes) {
+    if (em.start < cursor || em.start >= chars.length) continue;
+    if (em.start > cursor) {
+      const before = chars.slice(cursor, em.start).join("");
+      out += renderThirdPartySegment(before, thirdPartyMap);
+    }
+    const endIdx = Math.min(em.end, chars.length - 1);
+    const code = chars.slice(em.start, endIdx + 1).join("");
+    const url = `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(em.id)}/default/dark/1.0`;
+    out += buildEmoteImgHtml(url, code);
+    cursor = endIdx + 1;
+  }
+  if (cursor < chars.length) {
+    out += renderThirdPartySegment(chars.slice(cursor).join(""), thirdPartyMap);
+  }
+  return out;
+}
+
 function parseTwitchIrcLine(rawLine) {
   let rest = rawLine.trim();
   if (!rest) return null;
@@ -596,7 +673,36 @@ function parseTwitchIrcLine(rawLine) {
     ? tags.color
     : fallbackChatColor(displayName);
   const badges = (tags.badges || "").split(",").filter(Boolean);
-  return { displayName, color, badges, text };
+  const emotes = parseTwitchEmoteTag(tags.emotes || "");
+  return { displayName, color, badges, emotes, text };
+}
+
+async function loadTwitchChatEmotes(login) {
+  if (!login) return;
+  if (state.twitchChat.emotesChannel === login && Object.keys(state.twitchChat.emotes || {}).length > 0) {
+    return;
+  }
+  state.twitchChat.emotes = {};
+  state.twitchChat.emotesChannel = login;
+  const foot = $("#chat-foot-label");
+  if (foot) foot.textContent = "Read-only live Twitch chat · Loading emotes...";
+  try {
+    const res = await invoke("get_twitch_emotes", { channelLogin: login });
+    if (state.twitchChat.channel !== login) return;
+    const map = res && res.emotes && typeof res.emotes === "object" ? res.emotes : {};
+    state.twitchChat.emotes = map;
+    state.twitchChat.emotesChannel = login;
+    const count = Object.keys(map).length;
+    if (foot) {
+      foot.textContent = count > 0
+        ? `Read-only live chat · Twitch + ${count} 7TV/BTTV emotes`
+        : "Read-only live Twitch chat";
+    }
+  } catch {
+    if (foot && state.twitchChat.channel === login) {
+      foot.textContent = "Read-only live Twitch chat";
+    }
+  }
 }
 
 function disconnectTwitchChat(clearDom = false) {
@@ -633,6 +739,7 @@ function connectTwitchChat(channelLogin) {
   $("#chat-channel-label").textContent = `#${login.toUpperCase()}`;
   $("#chat-conn-state").textContent = "Connecting...";
   appendChatMessage(`Connecting to #${escapeHtml(login)} live chat...`, true);
+  loadTwitchChatEmotes(login);
 
   let ws;
   try {
@@ -674,8 +781,9 @@ function connectTwitchChat(channelLogin) {
         else if (b.startsWith("vip/")) badgeHtml += `<span class="am-chat-badge vip">VIP</span>`;
         else if (b.startsWith("subscriber/")) badgeHtml += `<span class="am-chat-badge sub">SUB</span>`;
       }
+      const bodyHtml = renderChatMessageHtml(parsed.text, parsed.emotes, state.twitchChat.emotes);
       appendChatMessage(
-        `${badgeHtml}<span class="am-chat-user" style="color:${parsed.color}">${escapeHtml(parsed.displayName)}:</span><span>${escapeHtml(parsed.text)}</span>`
+        `${badgeHtml}<span class="am-chat-user" style="color:${parsed.color}">${escapeHtml(parsed.displayName)}:</span><span>${bodyHtml}</span>`
       );
     }
   };
@@ -1011,31 +1119,151 @@ function renderResults(items, heading = "RESULTS", channelContext = null) {
   }
 }
 
+function extractTwitchLoginFromUrl(rawUrl) {
+  const s = String(rawUrl || "").trim().toLowerCase();
+  if (!s) return "";
+  if (s.startsWith("tw:")) {
+    return s.slice(3).replace(/^@/, "").split(/[/?#]/)[0] || "";
+  }
+  const stripped = s.replace(/^https?:\/\//, "").replace(/^(www\.|m\.)/, "");
+  if (!stripped.startsWith("twitch.tv/")) return "";
+  const seg = stripped.slice("twitch.tv/".length).split(/[/?#]/)[0] || "";
+  if (!seg || ["videos", "directory", "clips", "search", "settings"].includes(seg)) return "";
+  return /^[a-z0-9_]{2,25}$/.test(seg) ? seg : "";
+}
+
+async function refreshTwitchLiveStatus(force = false) {
+  const items = state.channels || [];
+  const logins = [];
+  for (const ch of items) {
+    const login = extractTwitchLoginFromUrl(ch.url);
+    if (login && !logins.includes(login)) logins.push(login);
+  }
+  const summaryEl = $("#channels-live-summary");
+  const btn = $("#btn-refresh-channels");
+  if (!logins.length) {
+    state.twitchLiveMap = {};
+    if (summaryEl) summaryEl.textContent = "";
+    renderChannels();
+    return;
+  }
+  const ageMs = Date.now() - (state.twitchLiveLastCheck || 0);
+  if (!force && ageMs < 45_000 && Object.keys(state.twitchLiveMap || {}).length > 0) {
+    return;
+  }
+  if (state.twitchLiveChecking) return;
+  state.twitchLiveChecking = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Checking...";
+  }
+  if (summaryEl && force) summaryEl.textContent = "Checking live status...";
+  try {
+    const res = await invoke("check_twitch_live_status", { logins });
+    if (res && res.statuses && typeof res.statuses === "object") {
+      state.twitchLiveMap = res.statuses;
+      state.twitchLiveLastCheck = Date.now();
+    }
+    renderChannels();
+  } catch (e) {
+    if (force) toast("Live status check failed: " + e.message, true);
+  } finally {
+    state.twitchLiveChecking = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Check Live";
+    }
+  }
+}
+
 function renderChannels() {
   const list = $("#channels-list");
   const badge = $("#channels-count");
+  const summaryEl = $("#channels-live-summary");
   const items = state.channels || [];
+  const liveMap = state.twitchLiveMap || {};
 
-  badge.textContent = String(items.length);
-  badge.classList.toggle("hidden", items.length === 0);
+  let liveCount = 0;
+  let twitchCount = 0;
+  const decorated = items.map((ch, idx) => {
+    const isTw = isTwitchInputUrl(ch.url);
+    const login = isTw ? extractTwitchLoginFromUrl(ch.url) : "";
+    const status = login && liveMap[login] ? liveMap[login] : null;
+    const isLive = Boolean(status && status.is_live);
+    if (isTw) twitchCount += 1;
+    if (isLive) liveCount += 1;
+    return { ch, idx, isTw, login, status, isLive };
+  });
 
-  if (!items.length) {
+  decorated.sort((a, b) => {
+    if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+    if (a.isLive && b.isLive) {
+      return (b.status?.viewers || 0) - (a.status?.viewers || 0);
+    }
+    return a.idx - b.idx;
+  });
+
+  if (badge) {
+    badge.textContent = liveCount > 0 ? `${liveCount} LIVE` : String(items.length);
+    badge.classList.toggle("hidden", items.length === 0);
+    badge.style.background = liveCount > 0 ? "#e91916" : "";
+    badge.style.color = liveCount > 0 ? "#ffffff" : "";
+  }
+  if (summaryEl) {
+    if (twitchCount === 0) {
+      summaryEl.textContent = "";
+    } else if (liveCount > 0) {
+      summaryEl.textContent = `${liveCount} of ${twitchCount} Twitch live now`;
+    } else if (state.twitchLiveLastCheck > 0) {
+      summaryEl.textContent = `${twitchCount} Twitch followed · none live`;
+    } else {
+      summaryEl.textContent = "";
+    }
+  }
+
+  if (!decorated.length) {
     list.innerHTML = `<div class="am-empty">No saved channels yet. Open any YouTube or Twitch channel and click Save Channel.</div>`;
     return;
   }
   list.innerHTML = "";
-  for (const ch of items) {
-    const isTw = isTwitchInputUrl(ch.url);
+  for (const entry of decorated) {
+    const { ch, isTw, status, isLive } = entry;
     const row = document.createElement("div");
-    row.className = "list-row";
+    row.className = "list-row" + (isLive ? " is-live" : "");
+    const avatarHtml = status?.avatar
+      ? `<img class="list-chan-avatar" src="${escapeHtml(status.avatar)}" alt="" loading="lazy" />`
+      : "";
+    const liveBadgeHtml = isLive
+      ? `<span class="list-live-badge"><span class="list-live-dot"></span>LIVE</span>`
+      : isTw && status
+        ? `<span class="list-offline-tag">OFFLINE</span>`
+        : "";
+    const subHtml = isLive
+      ? `
+        <div class="list-live-meta">
+          ${status.game ? `<span class="list-live-game">${escapeHtml(status.game)}</span>` : ""}
+          ${status.viewers ? `<span class="list-live-viewers">${escapeHtml(formatViews(status.viewers, true))}</span>` : ""}
+          ${status.title ? `<span>${escapeHtml(status.title)}</span>` : ""}
+        </div>
+      `
+      : `<div class="list-sub">${escapeHtml(ch.url)}</div>`;
+
     row.innerHTML = `
+      ${avatarHtml}
       <div class="list-info">
-        <h4><span class="list-platform ${isTw ? "tw" : "yt"}">${isTw ? "TWITCH" : "YT"}</span>${escapeHtml(ch.name)}</h4>
-        <div class="list-sub">${escapeHtml(ch.url)}</div>
+        <h4><span class="list-platform ${isTw ? "tw" : "yt"}">${isTw ? "TWITCH" : "YT"}</span>${escapeHtml(status?.display_name || ch.name)}${liveBadgeHtml}</h4>
+        ${subHtml}
       </div>
-      <button class="am-btn blue sm btn-open-ch">${isTw ? "Live / VODs / Clips" : "Browse Uploads"}</button>
+      ${isLive ? `<button class="am-btn orange sm btn-watch-live">Watch Live</button>` : ""}
+      <button class="am-btn blue sm btn-open-ch">${isTw ? "VODs / Clips" : "Browse Uploads"}</button>
       <button class="am-btn silver sm btn-rm-ch">Remove</button>
     `;
+    const avatarEl = row.querySelector(".list-chan-avatar");
+    if (avatarEl) bindImgFallback(avatarEl, "");
+    const watchBtn = row.querySelector(".btn-watch-live");
+    if (watchBtn) {
+      watchBtn.addEventListener("click", () => openVideo(ch.url));
+    }
     row.querySelector(".btn-open-ch").addEventListener("click", () => browseChannel(ch.url, ch.name, isTw ? "vods" : "videos"));
     row.querySelector(".btn-rm-ch").addEventListener("click", async () => {
       try {
@@ -1169,6 +1397,7 @@ async function loadState() {
     updateAuthUI();
     renderChannels();
     renderHistory();
+    refreshTwitchLiveStatus(false);
 
     // Auto-load personalized Recommended feed on startup if signed in or cookies configured
     if (
@@ -1996,10 +2225,15 @@ function bindEvents() {
       renderChannels();
       updateSaveChannelBtn();
       toast(res.saved ? `Saved ${v.channel}` : `Removed ${v.channel}`);
+      if (res.saved && isTwitchInputUrl(v.channel_url)) {
+        refreshTwitchLiveStatus(true);
+      }
     } catch (e) {
       toast(e.message, true);
     }
   });
+
+  $("#btn-refresh-channels")?.addEventListener("click", () => refreshTwitchLiveStatus(true));
 
   $("#btn-clear-history").addEventListener("click", async () => {
     try {

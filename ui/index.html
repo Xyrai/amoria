@@ -226,7 +226,7 @@
                   </div>
                   <div id="twitch-chat-messages" class="am-chat-messages"></div>
                   <div class="am-chat-foot">
-                    <span>Read-only live Twitch chat</span>
+                    <span id="chat-foot-label">Read-only live Twitch chat</span>
                   </div>
                 </div>
               </aside>
@@ -269,6 +269,8 @@
             <div class="am-sec-head">
               <span class="am-sec-bullet"></span>
               <span>SAVED CHANNELS</span>
+              <span id="channels-live-summary" class="am-sec-hint"></span>
+              <button id="btn-refresh-channels" class="am-head-btn">Check Live</button>
             </div>
             <div id="channels-list" class="am-list"></div>
           </section>

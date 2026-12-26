@@ -1,7 +1,8 @@
-use serde_json::{json, Value};
-use std::collections::HashSet;
+use serde_json::{json, Map, Value};
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 
 const TWITCH_GQL_URL: &str = "https://gql.twitch.tv/gql";
 const TWITCH_CLIENT_ID: &str = "kimne78kx3ncx6brgo4mv6wki5h1ko";
@@ -1009,6 +1010,312 @@ pub fn fetch_twitch_recommendations_sync(
     }))
 }
 
+fn curl_get_json(url: &str) -> Result<Value, String> {
+    #[cfg(windows)]
+    let curl_bin = "curl.exe";
+    #[cfg(not(windows))]
+    let curl_bin = "curl";
+
+    let mut cmd = Command::new(curl_bin);
+    cmd.args([
+        "-sS",
+        "-L",
+        "-m",
+        "8",
+        "-H",
+        "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "-H",
+        "Accept: application/json",
+        url,
+    ]);
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    no_window(&mut cmd);
+
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Failed to reach {url}: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("Request failed for {url}"));
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("Invalid JSON from {url}: {e}"))
+}
+
+fn parse_live_status_batch(data: &Value) -> (Map<String, Value>, usize) {
+    let mut statuses = Map::new();
+    let mut live_count = 0usize;
+
+    let Some(obj) = data.as_object() else {
+        return (statuses, 0);
+    };
+
+    for (_alias, user) in obj {
+        if user.is_null() {
+            continue;
+        }
+        let Some(login) = user.get("login").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        if login.is_empty() {
+            continue;
+        }
+        let login_key = login.to_lowercase();
+        let display = user
+            .get("displayName")
+            .and_then(|x| x.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(login);
+        let avatar = user
+            .get("profileImageURL")
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        let stream = user.get("stream").filter(|s| !s.is_null());
+
+        if let Some(st) = stream {
+            live_count += 1;
+            let title = st
+                .get("title")
+                .and_then(|x| x.as_str())
+                .unwrap_or("");
+            let viewers = st
+                .get("viewersCount")
+                .and_then(|x| x.as_u64())
+                .unwrap_or(0);
+            let game = st
+                .get("game")
+                .and_then(|g| g.get("name"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("");
+            let thumb = st
+                .get("previewImageURL")
+                .and_then(|x| x.as_str())
+                .map(clean_thumb)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    format!("https://static-cdn.jtvnw.net/previews-ttv/live_user_{login_key}-320x180.jpg")
+                });
+            statuses.insert(
+                login_key,
+                json!({
+                    "login": login,
+                    "display_name": display,
+                    "avatar": avatar,
+                    "is_live": true,
+                    "title": title,
+                    "game": game,
+                    "viewers": viewers,
+                    "thumbnail": thumb,
+                }),
+            );
+        } else {
+            statuses.insert(
+                login_key,
+                json!({
+                    "login": login,
+                    "display_name": display,
+                    "avatar": avatar,
+                    "is_live": false,
+                    "title": "",
+                    "game": "",
+                    "viewers": 0,
+                    "thumbnail": "",
+                }),
+            );
+        }
+    }
+
+    (statuses, live_count)
+}
+
+pub fn check_twitch_live_status_sync(inputs: Vec<String>) -> Result<Value, String> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut clean_logins: Vec<String> = Vec::new();
+    for raw in inputs {
+        if let Some(login) = extract_twitch_login(&raw) {
+            if is_valid_twitch_login(&login) && seen.insert(login.clone()) {
+                clean_logins.push(login);
+                if clean_logins.len() >= 40 {
+                    break;
+                }
+            }
+        }
+    }
+
+    if clean_logins.is_empty() {
+        return Ok(json!({
+            "ok": true,
+            "live_count": 0,
+            "statuses": {},
+        }));
+    }
+
+    let mut fields = String::from("query { ");
+    for (idx, login) in clean_logins.iter().enumerate() {
+        fields.push_str(&format!(
+            "u{idx}: user(login: \"{login}\") {{ login displayName profileImageURL(width: 70) stream {{ id title viewersCount previewImageURL(width: 320, height: 180) game {{ name }} }} }} "
+        ));
+    }
+    fields.push('}');
+
+    let resp = gql_post(&fields, json!({}))?;
+    let data = resp.get("data").unwrap_or(&Value::Null);
+    let (statuses, live_count) = parse_live_status_batch(data);
+
+    Ok(json!({
+        "ok": true,
+        "live_count": live_count,
+        "statuses": statuses,
+    }))
+}
+
+fn parse_bttv_emote_array(arr: &[Value], out: &mut HashMap<String, String>) {
+    for item in arr {
+        let Some(code) = item.get("code").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        let Some(id) = item.get("id").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        if !code.is_empty() && !id.is_empty() {
+            out.insert(
+                code.to_string(),
+                format!("https://cdn.betterttv.net/emote/{id}/1x"),
+            );
+        }
+    }
+}
+
+fn parse_7tv_emote_array(arr: &[Value], out: &mut HashMap<String, String>) {
+    for item in arr {
+        let Some(name) = item.get("name").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        let Some(id) = item.get("id").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        if name.is_empty() || id.is_empty() {
+            continue;
+        }
+        let host_url = item
+            .pointer("/data/host/url")
+            .and_then(|x| x.as_str())
+            .map(|u| {
+                if u.starts_with("//") {
+                    format!("https:{u}")
+                } else {
+                    u.to_string()
+                }
+            })
+            .filter(|s| s.starts_with("https://"));
+
+        let url = match host_url {
+            Some(base) => format!("{base}/1x.webp"),
+            None => format!("https://cdn.7tv.app/emote/{id}/1x.webp"),
+        };
+        out.insert(name.to_string(), url);
+    }
+}
+
+fn global_emotes_cache() -> &'static Mutex<Option<HashMap<String, String>>> {
+    static CACHE: OnceLock<Mutex<Option<HashMap<String, String>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn channel_emotes_cache() -> &'static Mutex<HashMap<String, Value>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn load_global_third_party_emotes() -> HashMap<String, String> {
+    if let Ok(guard) = global_emotes_cache().lock() {
+        if let Some(ref map) = *guard {
+            return map.clone();
+        }
+    }
+
+    let mut map: HashMap<String, String> = HashMap::new();
+
+    if let Ok(bttv) = curl_get_json("https://api.betterttv.net/3/cached/emotes/global") {
+        if let Some(arr) = bttv.as_array() {
+            parse_bttv_emote_array(arr, &mut map);
+        }
+    }
+
+    if let Ok(stv) = curl_get_json("https://7tv.io/v3/emote-sets/global") {
+        if let Some(arr) = stv.get("emotes").and_then(|x| x.as_array()) {
+            parse_7tv_emote_array(arr, &mut map);
+        }
+    }
+
+    if !map.is_empty() {
+        if let Ok(mut guard) = global_emotes_cache().lock() {
+            *guard = Some(map.clone());
+        }
+    }
+    map
+}
+
+pub fn fetch_twitch_emotes_sync(channel_input: String) -> Result<Value, String> {
+    let login = extract_twitch_login(&channel_input)
+        .ok_or_else(|| format!("Invalid Twitch channel: {channel_input}"))?;
+
+    if let Ok(guard) = channel_emotes_cache().lock() {
+        if let Some(cached) = guard.get(&login) {
+            return Ok(cached.clone());
+        }
+    }
+
+    let mut map = load_global_third_party_emotes();
+
+    // Resolve Twitch numeric user ID to fetch channel-specific BTTV + 7TV emotes
+    let gql = "query($login: String!) { user(login: $login) { id } }";
+    let twitch_uid = gql_post(gql, json!({ "login": login }))
+        .ok()
+        .and_then(|resp| {
+            resp.pointer("/data/user/id")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string())
+        });
+
+    if let Some(uid) = twitch_uid.filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) {
+        let bttv_url = format!("https://api.betterttv.net/3/cached/users/twitch/{uid}");
+        if let Ok(bttv) = curl_get_json(&bttv_url) {
+            if let Some(arr) = bttv.get("channelEmotes").and_then(|x| x.as_array()) {
+                parse_bttv_emote_array(arr, &mut map);
+            }
+            if let Some(arr) = bttv.get("sharedEmotes").and_then(|x| x.as_array()) {
+                parse_bttv_emote_array(arr, &mut map);
+            }
+        }
+
+        let stv_url = format!("https://7tv.io/v3/users/twitch/{uid}");
+        if let Ok(stv) = curl_get_json(&stv_url) {
+            if let Some(arr) = stv.pointer("/emote_set/emotes").and_then(|x| x.as_array()) {
+                parse_7tv_emote_array(arr, &mut map);
+            }
+        }
+    }
+
+    let count = map.len();
+    let result = json!({
+        "ok": true,
+        "channel": login,
+        "count": count,
+        "emotes": map,
+    });
+
+    if count > 0 {
+        if let Ok(mut guard) = channel_emotes_cache().lock() {
+            if guard.len() > 24 {
+                guard.clear();
+            }
+            guard.insert(login, result.clone());
+        }
+    }
+
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1148,5 +1455,54 @@ mod tests {
         let c = clip_node_to_item(&clip_node, "rtainjapan", "RTAinJapan").expect("clip");
         assert_eq!(c["content_kind"], "clip");
         assert_eq!(c["duration"], 24.0);
+    }
+
+    #[test]
+    fn parses_live_status_batch_and_third_party_emotes() {
+        let batch_data = json!({
+            "u0": {
+                "login": "caedrel",
+                "displayName": "Caedrel",
+                "profileImageURL": "https://example.com/caedrel.png",
+                "stream": {
+                    "id": "999",
+                    "title": "LCK Finals Co-Stream",
+                    "viewersCount": 84200,
+                    "previewImageURL": "https://static-cdn.jtvnw.net/previews-ttv/live_user_caedrel-{width}x{height}.jpg",
+                    "game": { "name": "League of Legends" }
+                }
+            },
+            "u1": {
+                "login": "shroud",
+                "displayName": "shroud",
+                "profileImageURL": "https://example.com/shroud.png",
+                "stream": null
+            }
+        });
+        let (statuses, live_count) = parse_live_status_batch(&batch_data);
+        assert_eq!(live_count, 1);
+        assert_eq!(statuses["caedrel"]["is_live"], true);
+        assert_eq!(statuses["caedrel"]["viewers"], 84200);
+        assert_eq!(statuses["caedrel"]["game"], "League of Legends");
+        assert_eq!(statuses["shroud"]["is_live"], false);
+
+        let mut emotes = HashMap::new();
+        let bttv_arr = vec![json!({ "id": "5e9c6c187e090362f8b0b9e8", "code": "KEKW" })];
+        parse_bttv_emote_array(&bttv_arr, &mut emotes);
+        assert_eq!(
+            emotes.get("KEKW").map(String::as_str),
+            Some("https://cdn.betterttv.net/emote/5e9c6c187e090362f8b0b9e8/1x")
+        );
+
+        let stv_arr = vec![json!({
+            "id": "01F6ME9B2G0005561573060711",
+            "name": "Catge",
+            "data": { "host": { "url": "//cdn.7tv.app/emote/01F6ME9B2G0005561573060711" } }
+        })];
+        parse_7tv_emote_array(&stv_arr, &mut emotes);
+        assert_eq!(
+            emotes.get("Catge").map(String::as_str),
+            Some("https://cdn.7tv.app/emote/01F6ME9B2G0005561573060711/1x.webp")
+        );
     }
 }
