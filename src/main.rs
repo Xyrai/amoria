@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod recommendations;
+mod twitch;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
@@ -64,11 +67,13 @@ struct AppConfig {
     max_height: u64,         // 0 = uncapped, 2160, 1440, 1080
     cookies_browser: String, // "none" | "firefox" | "chrome" | "edge" | "brave"
     cookies_file: String,    // optional path to Netscape cookies.txt
-    auto_mpv_long: bool,     // auto-use mpv for >30m videos and live streams
+    auto_mpv_long: bool,     // opt-in: auto-use mpv for >30m videos and live streams
     #[serde(default)]
     anime_mode: bool,        // real-time mpv GPU shaders (Anime4K + deband)
     #[serde(default)]
     download_dir: String,    // optional custom download folder
+    #[serde(default)]
+    config_version: u32,     // schema version for clean default migrations
 }
 
 impl Default for AppConfig {
@@ -79,9 +84,10 @@ impl Default for AppConfig {
             max_height: 0,
             cookies_browser: "none".to_string(),
             cookies_file: String::new(),
-            auto_mpv_long: true,
+            auto_mpv_long: false,
             anime_mode: false,
             download_dir: String::new(),
+            config_version: 2,
         }
     }
 }
@@ -219,8 +225,23 @@ fn load_config() -> AppConfig {
             if let Some(s) = v.get("cookies_file").and_then(|x| x.as_str()) {
                 cfg.cookies_file = s.to_string();
             }
-            if let Some(b) = v.get("auto_mpv_long").and_then(|x| x.as_bool()) {
-                cfg.auto_mpv_long = b;
+            if let Some(b) = v.get("anime_mode").and_then(|x| x.as_bool()) {
+                cfg.anime_mode = b;
+            }
+            if let Some(s) = v.get("download_dir").and_then(|x| x.as_str()) {
+                cfg.download_dir = s.to_string();
+            }
+            let ver = v.get("config_version").and_then(|x| x.as_u64()).unwrap_or(1) as u32;
+            if ver < 2 {
+                // v1 defaulted auto_mpv_long to true; migrate to opt-in (false) so videos stay in-app
+                cfg.auto_mpv_long = false;
+                cfg.config_version = 2;
+                save_config_struct(&cfg);
+            } else {
+                cfg.config_version = ver;
+                if let Some(b) = v.get("auto_mpv_long").and_then(|x| x.as_bool()) {
+                    cfg.auto_mpv_long = b;
+                }
             }
         }
     }
@@ -775,10 +796,59 @@ async fn load_feed(
 }
 
 #[tauri::command]
+async fn browse_twitch(
+    query: Option<String>,
+    category: Option<String>,
+    limit: Option<u32>,
+) -> Result<Value, String> {
+    let count = limit.unwrap_or(18);
+    tauri::async_runtime::spawn_blocking(move || twitch::browse_twitch_sync(query, category, count))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn load_twitch_channel(channel: String, tab: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || twitch::load_twitch_channel_sync(channel, tab))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_recommendations(
+    platform: String,
+    video_id: Option<String>,
+    channel_login: Option<String>,
+    content_kind: Option<String>,
+    current_url: Option<String>,
+    limit: Option<u32>,
+) -> Result<Value, String> {
+    let cap = limit.unwrap_or(16).clamp(4, 24) as usize;
+    let plat = platform.trim().to_lowercase();
+    tauri::async_runtime::spawn_blocking(move || {
+        if plat == "twitch" {
+            twitch::fetch_twitch_recommendations_sync(channel_login, content_kind, current_url, cap)
+        } else {
+            let vid = video_id.unwrap_or_default();
+            recommendations::fetch_youtube_recommendations_sync(&vid, cap)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn load_channel(channel_url: String, tab: Option<String>) -> Result<Value, String> {
     let raw = channel_url.trim().to_string();
     if raw.is_empty() {
         return Err("Channel URL or @handle is missing.".to_string());
+    }
+    if twitch::is_twitch_url(&raw) {
+        return tauri::async_runtime::spawn_blocking(move || {
+            twitch::load_twitch_channel_sync(raw, tab)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
     }
     let section = match tab.as_deref() {
         Some("streams") | Some("live") => "streams",
@@ -859,10 +929,12 @@ async fn resolve_video(
     max_height: Option<u64>,
     cookies_browser: Option<String>,
 ) -> Result<Value, String> {
-    let raw_url = url.trim().to_string();
-    if raw_url.is_empty() {
+    let trimmed_url = url.trim().to_string();
+    if trimmed_url.is_empty() {
         return Err("Video URL is required.".to_string());
     }
+    let raw_url = twitch::normalize_twitch_input(&trimmed_url).unwrap_or(trimmed_url);
+    let is_twitch_input = twitch::is_twitch_url(&raw_url);
     let cfg = load_config();
     let pref = codec_pref.unwrap_or(cfg.codec_pref).to_lowercase();
     let cap_h = max_height.unwrap_or(cfg.max_height);
@@ -878,7 +950,9 @@ async fn resolve_video(
             "--no-warnings",
             "--skip-download",
         ]);
-        apply_cookies_args(&mut cmd, &cookies_file, &cookies);
+        if !is_twitch_input {
+            apply_cookies_args(&mut cmd, &cookies_file, &cookies);
+        }
         cmd.arg(&raw_url);
         no_window(&mut cmd);
 
@@ -897,8 +971,34 @@ async fn resolve_video(
             .cloned()
             .unwrap_or_default();
 
-        let is_live = info.get("is_live").and_then(|x| x.as_bool()).unwrap_or(false)
+        let extractor = info
+            .get("extractor")
+            .or_else(|| info.get("extractor_key"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        let is_twitch = is_twitch_input || extractor.to_lowercase().starts_with("twitch");
+        let info_is_live = info.get("is_live").and_then(|x| x.as_bool()).unwrap_or(false)
             || info.get("live_status").and_then(|x| x.as_str()) == Some("is_live");
+        let content_kind = if is_twitch {
+            twitch::detect_twitch_content_kind(&raw_url, extractor)
+        } else if info_is_live {
+            "live"
+        } else {
+            "video"
+        };
+        let is_live = if is_twitch {
+            content_kind == "live"
+        } else {
+            info_is_live
+        };
+
+        let has_landscape_clip = is_twitch
+            && content_kind == "clip"
+            && formats.iter().any(|f| {
+                let fid = f.get("format_id").and_then(|x| x.as_str()).unwrap_or("");
+                let h = f.get("height").and_then(|x| x.as_u64()).unwrap_or(0);
+                h > 0 && !fid.to_lowercase().starts_with("portrait")
+            });
 
         let mut https_videos: Vec<VideoStream> = Vec::new();
         let mut hls_videos: Vec<VideoStream> = Vec::new();
@@ -914,20 +1014,34 @@ async fn resolve_video(
             if proto.contains("dash") {
                 continue;
             }
-            let vcodec = f.get("vcodec").and_then(|x| x.as_str()).unwrap_or("none");
-            let acodec = f.get("acodec").and_then(|x| x.as_str()).unwrap_or("none");
+            let vcodec_opt = f.get("vcodec").and_then(|x| x.as_str());
+            let acodec_opt = f.get("acodec").and_then(|x| x.as_str());
             let ext = f.get("ext").and_then(|x| x.as_str()).unwrap_or("").to_string();
             let fid = f.get("format_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
             let note = f.get("format_note").and_then(|x| x.as_str()).unwrap_or("");
             let lang = f.get("language").and_then(|x| x.as_str()).unwrap_or("");
             let note_low = note.to_lowercase();
+            let h = f.get("height").and_then(|x| x.as_u64()).unwrap_or(0);
+            let w = f.get("width").and_then(|x| x.as_u64()).unwrap_or(0);
 
-            if vcodec != "none" {
-                let h = f.get("height").and_then(|x| x.as_u64()).unwrap_or(0);
-                let w = f.get("width").and_then(|x| x.as_u64()).unwrap_or(0);
+            if has_landscape_clip && fid.to_lowercase().starts_with("portrait") {
+                continue;
+            }
+
+            let is_video_fmt = match vcodec_opt {
+                Some(vc) => vc != "none",
+                None => h > 0,
+            };
+
+            if is_video_fmt {
                 if h == 0 {
                     continue;
                 }
+                let vcodec = vcodec_opt.unwrap_or("avc1");
+                let has_audio = match acodec_opt {
+                    Some(ac) => ac != "none",
+                    None => is_twitch,
+                };
                 let fps = f.get("fps").and_then(|x| x.as_f64()).unwrap_or(30.0);
                 let vbr = f
                     .get("vbr")
@@ -940,8 +1054,13 @@ async fn resolve_video(
                 } else {
                     String::new()
                 };
+                let source_tag = if fid.to_lowercase().contains("source") {
+                    " (Source)"
+                } else {
+                    ""
+                };
                 let label = format!(
-                    "{h}p{fps_tag} · {} · {}{}",
+                    "{h}p{fps_tag}{source_tag} · {} · {}{}",
                     pretty_vcodec(&fam),
                     format_bitrate(vbr),
                     if is_hls { " · HLS" } else { "" }
@@ -957,7 +1076,7 @@ async fn resolve_video(
                     ext,
                     url: furl.to_string(),
                     label,
-                    has_audio: acodec != "none",
+                    has_audio,
                     is_hls,
                 };
                 if is_hls {
@@ -966,7 +1085,8 @@ async fn resolve_video(
                     https_videos.push(stream);
                 }
             } else {
-                // Audio-only stream: includes both direct https (140, 251) and HLS (234, 233)
+                let acodec = acodec_opt.unwrap_or("none");
+                // Audio-only stream: includes both direct https (140, 251) and HLS (234, 233, audio_only)
                 let is_hls_audio = is_hls && (fid.starts_with("234") || fid.starts_with("233") || acodec != "none");
                 if !is_hls_audio && acodec == "none" {
                     continue;
@@ -1079,18 +1199,18 @@ async fn resolve_video(
             selected_hls_video
                 .clone()
                 .or_else(|| selected_https_video.clone())
-                .unwrap()
+                .ok_or_else(|| "No playable video streams found for this link.".to_string())?
         } else {
             selected_https_video
                 .clone()
                 .or_else(|| selected_hls_video.clone())
-                .unwrap()
+                .ok_or_else(|| "No playable video streams found for this link.".to_string())?
         };
 
         let selected_mpv_video: VideoStream = selected_hls_video
             .clone()
             .or_else(|| selected_https_video.clone())
-            .unwrap();
+            .ok_or_else(|| "No playable video streams found for this link.".to_string())?;
 
         let selected_audio: Option<AudioStream> = https_audios
             .first()
@@ -1154,20 +1274,60 @@ async fn resolve_video(
             .and_then(|x| x.as_str())
             .unwrap_or("Untitled")
             .to_string();
+        let webpage_url = info
+            .get("webpage_url")
+            .and_then(|x| x.as_str())
+            .unwrap_or(&raw_url)
+            .to_string();
         let channel = info
             .get("channel")
             .or_else(|| info.get("uploader"))
             .and_then(|x| x.as_str())
-            .unwrap_or("YouTube")
+            .unwrap_or(if is_twitch { "Twitch" } else { "YouTube" })
             .to_string();
-        let channel_url = info
+
+        let twitch_login: Option<String> = if is_twitch {
+            twitch::extract_twitch_login(&webpage_url)
+                .or_else(|| twitch::extract_twitch_login(&raw_url))
+                .or_else(|| {
+                    if content_kind != "clip" {
+                        info.get("uploader_id")
+                            .and_then(|x| x.as_str())
+                            .map(|s| s.to_lowercase())
+                            .filter(|s| twitch::is_valid_twitch_login(s))
+                    } else {
+                        None
+                    }
+                })
+                .or_else(|| {
+                    let cand: String = channel
+                        .to_lowercase()
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .collect();
+                    twitch::is_valid_twitch_login(&cand).then_some(cand)
+                })
+        } else {
+            None
+        };
+
+        let mut channel_url = info
             .get("channel_url")
             .or_else(|| info.get("uploader_url"))
             .and_then(|x| x.as_str())
             .unwrap_or("")
             .to_string();
+        if channel_url.is_empty() {
+            if let Some(ref login) = twitch_login {
+                channel_url = format!("https://www.twitch.tv/{login}");
+            }
+        }
         let duration = info.get("duration").and_then(|x| x.as_f64()).unwrap_or(0.0);
-        let view_count = info.get("view_count").and_then(|x| x.as_u64()).unwrap_or(0);
+        let view_count = info
+            .get("concurrent_view_count")
+            .or_else(|| info.get("view_count"))
+            .and_then(|x| x.as_u64())
+            .unwrap_or(0);
         let description = info
             .get("description")
             .and_then(|x| x.as_str())
@@ -1179,11 +1339,6 @@ async fn resolve_video(
             .get("thumbnail")
             .and_then(|x| x.as_str())
             .map(|s| s.to_string());
-        let webpage_url = info
-            .get("webpage_url")
-            .and_then(|x| x.as_str())
-            .unwrap_or(&raw_url)
-            .to_string();
 
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1210,6 +1365,9 @@ async fn resolve_video(
                 "title": title,
                 "channel": channel,
                 "channel_url": channel_url,
+                "twitch_channel": twitch_login,
+                "platform": if is_twitch { "twitch" } else { "youtube" },
+                "content_kind": content_kind,
                 "duration": duration,
                 "is_live": is_live,
                 "view_count": view_count,
@@ -1248,6 +1406,12 @@ fn play_in_mpv(
         _ => title,
     };
 
+    let referrer = if video_url.contains("ttvnw.net") || video_url.contains("twitch.tv") {
+        "--referrer=https://www.twitch.tv/"
+    } else {
+        "--referrer=https://www.youtube.com/"
+    };
+
     let mut cmd = Command::new(mpv);
     cmd.args([
         "--force-window=immediate",
@@ -1259,7 +1423,7 @@ fn play_in_mpv(
         "--demuxer-readahead-secs=30",
         "--cache-pause-initial=no",
         "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
-        "--referrer=https://www.youtube.com/",
+        referrer,
         &format!("--force-media-title={win_title}"),
     ]);
     if use_anime {
@@ -1335,16 +1499,23 @@ fn clear_history() -> Result<Value, String> {
 fn save_settings(payload: Value) -> Result<Value, String> {
     let mut cfg = load_config();
     if let Some(s) = payload.get("player_mode").and_then(|x| x.as_str()) {
-        cfg.player_mode = s.to_string();
+        if matches!(s, "builtin" | "mpv") {
+            cfg.player_mode = s.to_string();
+        }
     }
     if let Some(s) = payload.get("codec_pref").and_then(|x| x.as_str()) {
-        cfg.codec_pref = s.to_string();
+        if matches!(s, "auto" | "av1" | "vp9" | "avc") {
+            cfg.codec_pref = s.to_string();
+        }
     }
     if let Some(n) = payload.get("max_height").and_then(|x| x.as_u64()) {
         cfg.max_height = n;
     }
     if let Some(s) = payload.get("cookies_browser").and_then(|x| x.as_str()) {
-        cfg.cookies_browser = s.to_string();
+        let low = s.trim().to_lowercase();
+        if matches!(low.as_str(), "none" | "firefox" | "chrome" | "edge" | "brave") {
+            cfg.cookies_browser = low;
+        }
     }
     if let Some(s) = payload.get("cookies_file").and_then(|x| x.as_str()) {
         cfg.cookies_file = s.trim().to_string();
@@ -1358,6 +1529,7 @@ fn save_settings(payload: Value) -> Result<Value, String> {
     if let Some(s) = payload.get("download_dir").and_then(|x| x.as_str()) {
         cfg.download_dir = s.trim().to_string();
     }
+    cfg.config_version = 2;
     save_config_struct(&cfg);
     let dl_dir = resolved_download_dir(&cfg);
     Ok(json!({ "ok": true, "config": cfg, "download_dir": dl_dir.to_string_lossy().to_string() }))
@@ -1415,12 +1587,8 @@ async fn download_video(
             }
         }
 
-        if has_builtin_session() {
-            cmd.args(["--cookies", &builtin_cookies_file().to_string_lossy()]);
-        } else if !cfg.cookies_file.trim().is_empty() && PathBuf::from(cfg.cookies_file.trim()).is_file() {
-            cmd.args(["--cookies", cfg.cookies_file.trim()]);
-        } else if !cfg.cookies_browser.trim().is_empty() && cfg.cookies_browser.trim().to_lowercase() != "none" {
-            cmd.args(["--cookies-from-browser", cfg.cookies_browser.trim()]);
+        if !twitch::is_twitch_url(&raw_url) {
+            apply_cookies_args(&mut cmd, &cfg.cookies_file, &cfg.cookies_browser);
         }
 
         cmd.arg(&raw_url);
@@ -1596,13 +1764,25 @@ async fn browse_cookies_file() -> Result<Value, String> {
 #[tauri::command]
 async fn update_ytdlp() -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(|| {
+        if let Some(YtDlpBin::Direct(p)) = find_ytdlp() {
+            let mut cmd = Command::new(&p);
+            cmd.arg("-U");
+            no_window(&mut cmd);
+            if let Ok(out) = cmd.output() {
+                if out.status.success() {
+                    let ver = get_ytdlp_version();
+                    return Ok(json!({ "ok": true, "message": "yt-dlp updated.", "version": ver }));
+                }
+            }
+        }
         if let Some(py) = which_on_path("python").or_else(|| which_on_path("python3")) {
             let mut cmd = Command::new(py);
             cmd.args(["-m", "pip", "install", "--user", "-U", "yt-dlp"]);
             no_window(&mut cmd);
             let out = cmd.output().map_err(|e| format!("Update failed: {e}"))?;
             if out.status.success() {
-                return Ok(json!({ "ok": true, "message": "yt-dlp updated." }));
+                let ver = get_ytdlp_version();
+                return Ok(json!({ "ok": true, "message": "yt-dlp updated.", "version": ver }));
             }
         }
         Err("Could not update yt-dlp automatically.".to_string())
@@ -1756,9 +1936,33 @@ fn main() {
     }
 
     let _ = tauri::Builder::default()
+        .setup(|app| {
+            #[cfg(windows)]
+            {
+                use tauri::Manager as _;
+                use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
+                use windows_core::Interface as _;
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.with_webview(|wv| unsafe {
+                        if let Ok(core) = wv.controller().CoreWebView2() {
+                            if let Ok(settings) = core.Settings() {
+                                if let Ok(s4) = settings.cast::<ICoreWebView2Settings4>() {
+                                    let _ = s4.SetIsGeneralAutofillEnabled(false);
+                                    let _ = s4.SetIsPasswordAutosaveEnabled(false);
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_state,
             search_youtube,
+            browse_twitch,
+            load_twitch_channel,
+            get_recommendations,
             load_feed,
             load_channel,
             resolve_video,

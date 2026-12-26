@@ -7,11 +7,19 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <!-- Real-time GPU SVG line-art sharpen filter for built-in Anime Mode -->
+  <svg class="am-svg-filters" aria-hidden="true">
+    <defs>
+      <filter id="amoria-anime-sharpen" color-interpolation-filters="sRGB">
+        <feConvolveMatrix order="3" kernelMatrix="0 -0.45 0 -0.45 2.8 -0.45 0 -0.45 0" divisor="1" preserveAlpha="true"/>
+      </filter>
+    </defs>
+  </svg>
   <div class="am-shell">
     <div class="am-window">
       <!-- Native Draggable Title Bar -->
-      <header class="am-titlebar" id="titlebar" data-tauri-drag-region>
-        <div class="am-titlebar-left" data-tauri-drag-region>
+      <header class="am-titlebar" id="titlebar">
+        <div class="am-titlebar-left">
           <svg class="am-app-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
             <polygon points="16,3 29,16 16,29 3,16" fill="url(#amGem)" stroke="#7a1b12" stroke-width="1.4" stroke-linejoin="round"/>
             <polygon points="13,11 22,16 13,21" fill="#ffffff"/>
@@ -22,7 +30,7 @@
               </linearGradient>
             </defs>
           </svg>
-          <span class="am-app-name" data-tauri-drag-region>Amoria</span>
+          <span class="am-app-name">Amoria</span>
         </div>
 
         <div class="am-win-controls">
@@ -54,19 +62,23 @@
           <section class="am-section">
             <div class="am-sec-head">
               <span class="am-sec-bullet"></span>
-              <span>SEARCH YOUTUBE</span>
+              <span id="browse-sec-title">SEARCH YOUTUBE</span>
+              <div class="am-source-switch" role="tablist" aria-label="Platform">
+                <button id="btn-src-youtube" class="am-source-btn active" data-source="youtube">YouTube</button>
+                <button id="btn-src-twitch" class="am-source-btn twitch" data-source="twitch">Twitch</button>
+              </div>
               <span class="am-sec-hint" id="browse-mode-hint">Auto Max Bitrate</span>
             </div>
             <div class="am-sec-body">
               <div class="am-row">
-                <span class="am-pill">SEARCH</span>
+                <span class="am-pill" id="search-pill-label">SEARCH</span>
                 <div class="am-input-well flex-1">
-                  <input id="search-input" type="text" placeholder="Search videos, type @channelhandle, or paste a YouTube video / channel URL..." autocomplete="off" spellcheck="false" />
+                  <input id="search-input" type="text" placeholder="Search videos, type @channelhandle, or paste a YouTube / Twitch stream, VOD, or clip URL..." autocomplete="off" spellcheck="false" />
                   <button id="btn-search-clear" class="am-clear-x hidden" title="Clear">×</button>
                 </div>
                 <button id="btn-search" class="am-btn orange">Search</button>
               </div>
-              <div class="am-quick-row">
+              <div class="am-quick-row" id="yt-quick-row">
                 <span class="am-quick-label">My Feeds:</span>
                 <button id="btn-signin-browse" class="am-chip signin" title="Sign in directly inside Amoria to load your YouTube feeds">Sign in to YouTube</button>
                 <button class="am-chip feed" data-feed="recommended" title="Your YouTube Home Recommendations">★ Recommended</button>
@@ -78,6 +90,16 @@
                 <button class="am-chip" data-query="tech review 4K">Tech</button>
                 <button class="am-chip" data-query="live concert session 4K">Music</button>
               </div>
+              <div class="am-quick-row hidden" id="tw-quick-row">
+                <span class="am-quick-label">Twitch Live:</span>
+                <button class="am-chip twitch-chip active" data-tw-cat="">Top Live</button>
+                <button class="am-chip twitch-chip" data-tw-cat="Just Chatting">Just Chatting</button>
+                <button class="am-chip twitch-chip" data-tw-cat="League of Legends">League of Legends</button>
+                <button class="am-chip twitch-chip" data-tw-cat="VALORANT">VALORANT</button>
+                <button class="am-chip twitch-chip" data-tw-cat="Counter-Strike">Counter-Strike</button>
+                <button class="am-chip twitch-chip" data-tw-cat="Grand Theft Auto V">GTA V</button>
+                <button class="am-chip twitch-chip" data-tw-cat="Art">Art</button>
+              </div>
             </div>
           </section>
 
@@ -88,13 +110,14 @@
               <div id="channel-bar-actions" class="am-head-actions hidden">
                 <button id="btn-ch-tab-videos" class="am-head-btn active">Videos</button>
                 <button id="btn-ch-tab-streams" class="am-head-btn">Streams</button>
+                <button id="btn-ch-tab-clips" class="am-head-btn hidden">Top Clips</button>
                 <button id="btn-ch-bar-save" class="am-head-btn accent">Save Channel</button>
               </div>
               <span class="am-sec-hint" id="results-count">Ready</span>
             </div>
             <div id="results-grid" class="am-grid">
               <div class="am-empty">
-                Search for any YouTube video, paste a direct YouTube URL, or click a quick feed above to browse in maximum bitrate.
+                Search YouTube, switch to Twitch for live streams, VODs, and clips, or paste any YouTube or Twitch link above.
               </div>
             </div>
           </section>
@@ -113,33 +136,92 @@
           </div>
 
           <div id="watch-active" class="am-watch-layout hidden">
-            <!-- Video Stage -->
-            <div class="am-stage-wrap" id="player-stage">
-              <video id="video-el" playsinline preload="metadata"></video>
-              <audio id="audio-el" preload="metadata"></audio>
-              <div id="player-loading" class="am-stage-overlay hidden">
-                <div class="am-overlay-box">
-                  <span id="player-loading-msg">Buffering high-bitrate stream...</span>
-                  <button id="btn-overlay-mpv" class="am-btn orange hidden">Open in mpv (Fast Start)</button>
+            <!-- Video Stage + Up Next / Twitch Live Chat Sidebar -->
+            <div class="am-watch-stage-row">
+              <div class="am-stage-wrap" id="player-stage">
+                <video id="video-el" playsinline preload="metadata"></video>
+                <audio id="audio-el" preload="metadata"></audio>
+                <div id="player-loading" class="am-stage-overlay hidden">
+                  <div class="am-overlay-box">
+                    <span id="player-loading-msg">Buffering high-bitrate stream...</span>
+                    <div class="am-overlay-actions">
+                      <button id="btn-overlay-retry" class="am-btn blue hidden">Retry Stream</button>
+                      <button id="btn-overlay-mpv" class="am-btn orange hidden">Open in mpv (Fast Start)</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Autoplay Up Next 5s Countdown Overlay -->
+                <div id="upnext-countdown" class="am-stage-overlay hidden">
+                  <div class="am-upnext-cd-box">
+                    <div class="am-upnext-cd-label" id="upnext-cd-label">UP NEXT IN 5s</div>
+                    <div class="am-upnext-cd-card">
+                      <img id="upnext-cd-thumb" src="" alt="" />
+                      <div class="am-upnext-cd-meta">
+                        <div class="am-upnext-cd-title" id="upnext-cd-title">Next video</div>
+                        <div class="am-upnext-cd-ch" id="upnext-cd-ch"></div>
+                      </div>
+                    </div>
+                    <div class="am-overlay-actions">
+                      <button id="btn-upnext-playnow" class="am-btn orange">Play Now</button>
+                      <button id="btn-upnext-cancel" class="am-btn silver">Cancel</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Custom Sleek Controls Bar -->
+                <div class="am-controls" id="player-controls">
+                  <button id="ctrl-play" class="am-ctrl-btn" title="Play / Pause">▶</button>
+                  <button id="ctrl-next" class="am-ctrl-btn hidden" title="Play Next Recommendation (Shift+N)">⏭</button>
+                  <span id="ctrl-live-badge" class="am-live-pill hidden">LIVE</span>
+                  <span id="ctrl-time" class="am-ctrl-time">0:00 / 0:00</span>
+                  <input id="ctrl-seek" class="am-seek" type="range" min="0" max="1000" value="0" />
+                  <button id="ctrl-mute" class="am-ctrl-btn" title="Mute">🔊</button>
+                  <input id="ctrl-vol" class="am-vol" type="range" min="0" max="1" step="0.02" value="1" />
+                  <select id="ctrl-speed" class="am-ctrl-select" title="Playback Speed">
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2x</option>
+                  </select>
+                  <button id="ctrl-fs" class="am-ctrl-btn" title="Fullscreen">⛶</button>
                 </div>
               </div>
 
-              <!-- Custom Sleek Controls Bar -->
-              <div class="am-controls">
-                <button id="ctrl-play" class="am-ctrl-btn" title="Play / Pause">▶</button>
-                <span id="ctrl-time" class="am-ctrl-time">0:00 / 0:00</span>
-                <input id="ctrl-seek" class="am-seek" type="range" min="0" max="1000" value="0" />
-                <button id="ctrl-mute" class="am-ctrl-btn" title="Mute">🔊</button>
-                <input id="ctrl-vol" class="am-vol" type="range" min="0" max="1" step="0.02" value="1" />
-                <select id="ctrl-speed" class="am-ctrl-select" title="Playback Speed">
-                  <option value="0.75">0.75x</option>
-                  <option value="1" selected>1x</option>
-                  <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
-                  <option value="2">2x</option>
-                </select>
-                <button id="ctrl-fs" class="am-ctrl-btn" title="Fullscreen">⛶</button>
-              </div>
+              <!-- Unified Right Rail: Up Next Recommendations & Live Twitch Chat -->
+              <aside id="watch-side-panel" class="am-side-panel hidden">
+                <div class="am-side-head">
+                  <button id="btn-side-tab-upnext" class="am-side-tab active">Up Next</button>
+                  <button id="btn-side-tab-chat" class="am-side-tab twitch hidden">Live Chat</button>
+                  <button id="btn-side-close" class="am-chat-close" title="Hide Sidebar">×</button>
+                </div>
+
+                <div id="side-pane-upnext" class="am-side-pane">
+                  <div class="am-upnext-bar">
+                    <span class="am-upnext-heading" id="upnext-heading">UP NEXT</span>
+                    <label class="am-autoplay-toggle" for="chk-autoplay" title="Automatically play next recommendation when video ends">
+                      <input type="checkbox" id="chk-autoplay" checked />
+                      <span>Autoplay</span>
+                    </label>
+                  </div>
+                  <div id="upnext-list" class="am-upnext-list">
+                    <div class="am-upnext-empty">Loading recommendations...</div>
+                  </div>
+                </div>
+
+                <div id="side-pane-chat" class="am-side-pane hidden">
+                  <div class="am-chat-subhead">
+                    <span class="am-chat-dot" id="chat-status-dot"></span>
+                    <span class="am-chat-title" id="chat-channel-label">TWITCH CHAT</span>
+                    <span class="am-chat-state" id="chat-conn-state">Offline</span>
+                  </div>
+                  <div id="twitch-chat-messages" class="am-chat-messages"></div>
+                  <div class="am-chat-foot">
+                    <span>Read-only live Twitch chat</span>
+                  </div>
+                </div>
+              </aside>
             </div>
 
             <!-- Stream Telemetry & Video Meta -->
@@ -155,7 +237,9 @@
                   <select id="stream-video-select" class="am-select flex-1"></select>
                   <span class="am-pill sm">AUDIO</span>
                   <select id="stream-audio-select" class="am-select audio-sel"></select>
-                  <button id="btn-anime-mode" class="am-btn silver sm" title="Toggle mpv GPU Anime4K line restoration and debanding">Anime Mode: OFF</button>
+                  <button id="btn-toggle-upnext" class="am-btn silver sm" title="Show or hide Up Next recommendations">Up Next</button>
+                  <button id="btn-toggle-chat" class="am-btn purple sm hidden" title="Toggle live Twitch chat panel">Chat</button>
+                  <button id="btn-anime-mode" class="am-btn silver sm" title="Toggle live Anime Mode line sharpening and color boost">Anime Mode: OFF</button>
                   <button id="btn-open-mpv" class="am-btn blue">Play in mpv</button>
                 </div>
                 <div class="am-row">
@@ -268,8 +352,8 @@
                 </div>
 
                 <label class="am-check-line" for="set-auto-mpv-long">
-                  <input type="checkbox" id="set-auto-mpv-long" checked />
-                  <span>Auto-launch mpv for long videos (&gt;30m) and live streams (faster start)</span>
+                  <input type="checkbox" id="set-auto-mpv-long" />
+                  <span>Auto-launch mpv for long videos (&gt;30m) and live streams (opt-in)</span>
                 </label>
 
                 <label class="am-check-line" for="set-anime-mode">
@@ -317,13 +401,15 @@
       <!-- Bottom Telemetry Bar -->
       <footer class="am-statusbar">
         <span class="am-stage-badge" id="status-badge">READY</span>
-        <span class="am-status-msg" id="status-msg">Enter a search or YouTube link to browse in maximum bitrate</span>
+        <span class="am-status-msg" id="status-msg">Search YouTube or Twitch, or paste any stream, VOD, clip, or video link</span>
         <span class="am-status-stream" id="status-stream"></span>
       </footer>
     </div>
   </div>
 
   <div id="toast-container" class="toast-container"></div>
+  <script src="/vendor/hls.min.js"></script>
   <script src="/app.js"></script>
+  <script src="/pro_player.js"></script>
 </body>
 </html>
