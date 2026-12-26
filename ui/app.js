@@ -786,6 +786,19 @@ function startAutoplayCountdown(nextItem) {
   }, 1000);
 }
 
+function bindImgFallback(imgEl, fallbackUrl) {
+  if (!imgEl) return;
+  const fb = String(fallbackUrl || "").trim();
+  imgEl.addEventListener("error", () => {
+    if (fb && imgEl.dataset.fbTried !== "1") {
+      imgEl.dataset.fbTried = "1";
+      imgEl.src = fb;
+    } else {
+      imgEl.style.visibility = "hidden";
+    }
+  });
+}
+
 function renderRecommendations(items, heading = "UP NEXT") {
   state.recommendations = Array.isArray(items) ? items : [];
   const list = $("#upnext-list");
@@ -841,6 +854,7 @@ function renderRecommendations(items, heading = "UP NEXT") {
         ${metaLine ? `<div class="upnext-meta ${isTw && item.game ? "game" : ""}">${escapeHtml(metaLine)}</div>` : ""}
       </div>
     `;
+    bindImgFallback(card.querySelector(".upnext-thumb img"), item.fallback_thumb);
     const chEl = card.querySelector(".upnext-ch");
     if (item.channel_url && chEl) {
       chEl.addEventListener("click", (e) => {
@@ -968,6 +982,7 @@ function renderResults(items, heading = "RESULTS", channelContext = null) {
         </div>
       </div>
     `;
+    bindImgFallback(card.querySelector(".vid-thumb-wrap img"), item.fallback_thumb);
     const chEl = card.querySelector(".vid-ch");
     if (hasCh && chEl) {
       chEl.addEventListener("click", (e) => {

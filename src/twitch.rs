@@ -340,7 +340,18 @@ fn user_stream_to_item(user: &Value) -> Option<Value> {
     }))
 }
 
-fn vod_node_to_item(node: &Value, login: &str, display: &str) -> Option<Value> {
+fn is_placeholder_vod_thumb(url: &str) -> bool {
+    let low = url.trim().to_lowercase();
+    low.is_empty() || low.contains("_404/") || low.contains("404_processing")
+}
+
+fn vod_node_to_item(
+    node: &Value,
+    login: &str,
+    display: &str,
+    live_preview: Option<&str>,
+    avatar: Option<&str>,
+) -> Option<Value> {
     let id = node.get("id").and_then(|x| x.as_str())?;
     if id.is_empty() {
         return None;
@@ -363,11 +374,34 @@ fn vod_node_to_item(node: &Value, login: &str, display: &str) -> Option<Value> {
         .and_then(|g| g.get("name"))
         .and_then(|x| x.as_str())
         .unwrap_or("");
-    let thumb = node
+    let box_art = node
+        .get("game")
+        .and_then(|g| g.get("boxArtURL"))
+        .and_then(|x| x.as_str())
+        .map(clean_thumb)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_default();
+    let avatar_url = avatar.unwrap_or("").trim().to_string();
+    let fallback_thumb = if !box_art.is_empty() {
+        box_art.clone()
+    } else {
+        avatar_url.clone()
+    };
+
+    let raw_thumb = node
         .get("previewThumbnailURL")
         .and_then(|x| x.as_str())
         .map(clean_thumb)
         .unwrap_or_default();
+    let thumb = if !is_placeholder_vod_thumb(&raw_thumb) {
+        raw_thumb
+    } else if let Some(lp) = live_preview.filter(|s| !s.trim().is_empty()) {
+        lp.to_string()
+    } else if !fallback_thumb.is_empty() {
+        fallback_thumb.clone()
+    } else {
+        String::new()
+    };
     let channel_url = format!("https://www.twitch.tv/{login}");
 
     Some(json!({
@@ -380,6 +414,7 @@ fn vod_node_to_item(node: &Value, login: &str, display: &str) -> Option<Value> {
         "duration": duration,
         "view_count": views,
         "thumbnail": thumb,
+        "fallback_thumb": fallback_thumb,
         "is_live": false,
         "platform": "twitch",
         "content_kind": "vod",
@@ -524,7 +559,7 @@ pub fn browse_twitch_sync(
     let has_direct_login = is_valid_twitch_login(&direct_login);
 
     let gql = if has_direct_login {
-        "query($q: String!, $login: String!) { searchUsers(userQuery: $q, first: 16) { edges { node { login displayName profileImageURL(width: 150) stream { id title viewersCount previewImageURL(width: 440, height: 248) game { name } } } } } searchCategories(query: $q, first: 2) { edges { node { name } } } user(login: $login) { login displayName profileImageURL(width: 150) stream { id title viewersCount previewImageURL(width: 440, height: 248) game { name } } videos(first: 6, type: ARCHIVE) { edges { node { id title lengthSeconds viewCount previewThumbnailURL(width: 440, height: 248) game { name } } } } clips(first: 6, criteria: { period: LAST_WEEK }) { edges { node { slug title durationSeconds viewCount thumbnailURL url game { name } } } } } }"
+        "query($q: String!, $login: String!) { searchUsers(userQuery: $q, first: 16) { edges { node { login displayName profileImageURL(width: 150) stream { id title viewersCount previewImageURL(width: 440, height: 248) game { name } } } } } searchCategories(query: $q, first: 2) { edges { node { name } } } user(login: $login) { login displayName profileImageURL(width: 300) stream { id title viewersCount previewImageURL(width: 440, height: 248) game { name } } videos(first: 6, type: ARCHIVE) { edges { node { id title lengthSeconds viewCount previewThumbnailURL(width: 320, height: 180) game { name boxArtURL(width: 285, height: 380) } } } } clips(first: 6, criteria: { period: LAST_WEEK }) { edges { node { slug title durationSeconds viewCount thumbnailURL url game { name } } } } } }"
     } else {
         "query($q: String!) { searchUsers(userQuery: $q, first: 16) { edges { node { login displayName profileImageURL(width: 150) stream { id title viewersCount previewImageURL(width: 440, height: 248) game { name } } } } } searchCategories(query: $q, first: 2) { edges { node { name } } } }"
     };
@@ -550,7 +585,10 @@ pub fn browse_twitch_sync(
                 .and_then(|x| x.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or(login);
+            let avatar = u.get("profileImageURL").and_then(|x| x.as_str());
+            let mut live_preview: Option<String> = None;
             if let Some(item) = user_stream_to_item(u) {
+                live_preview = item.get("thumbnail").and_then(|x| x.as_str()).map(|s| s.to_string());
                 if let Some(url) = item.get("url").and_then(|x| x.as_str()) {
                     if seen_urls.insert(url.to_string()) {
                         live_items.push(item);
@@ -564,7 +602,7 @@ pub fn browse_twitch_sync(
             {
                 for edge in edges {
                     if let Some(node) = edge.get("node") {
-                        if let Some(item) = vod_node_to_item(node, login, display) {
+                        if let Some(item) = vod_node_to_item(node, login, display, live_preview.as_deref(), avatar) {
                             if let Some(url) = item.get("url").and_then(|x| x.as_str()) {
                                 if seen_urls.insert(url.to_string()) {
                                     vod_and_clip_items.push(item);
@@ -710,7 +748,7 @@ pub fn load_twitch_channel_sync(
         _ => "vods",
     };
 
-    let gql = "query($login: String!, $clipPeriod: ClipsPeriod!) { user(login: $login) { login displayName profileImageURL(width: 150) stream { id title viewersCount previewImageURL(width: 440, height: 248) game { name } } videos(first: 24, type: ARCHIVE) { edges { node { id title lengthSeconds viewCount previewThumbnailURL(width: 440, height: 248) game { name } } } } clips(first: 24, criteria: { period: $clipPeriod }) { edges { node { slug title durationSeconds viewCount thumbnailURL url game { name } } } } } }";
+    let gql = "query($login: String!, $clipPeriod: ClipsPeriod!) { user(login: $login) { login displayName profileImageURL(width: 300) stream { id title viewersCount previewImageURL(width: 440, height: 248) game { name } } videos(first: 24, type: ARCHIVE) { edges { node { id title lengthSeconds viewCount previewThumbnailURL(width: 320, height: 180) game { name boxArtURL(width: 285, height: 380) } } } } clips(first: 24, criteria: { period: $clipPeriod }) { edges { node { slug title durationSeconds viewCount thumbnailURL url game { name } } } } } }";
     let clip_period = if section == "top_clips" {
         "ALL_TIME"
     } else {
@@ -734,8 +772,12 @@ pub fn load_twitch_channel_sync(
     let mut items: Vec<Value> = Vec::new();
     let is_live = user.get("stream").map(|s| !s.is_null()).unwrap_or(false);
 
+    let avatar = user.get("profileImageURL").and_then(|x| x.as_str());
+    let mut live_preview: Option<String> = None;
+
     if section == "vods" {
         if let Some(live_item) = user_stream_to_item(user) {
+            live_preview = live_item.get("thumbnail").and_then(|x| x.as_str()).map(|s| s.to_string());
             items.push(live_item);
         }
         if let Some(edges) = user
@@ -745,7 +787,7 @@ pub fn load_twitch_channel_sync(
         {
             for edge in edges {
                 if let Some(node) = edge.get("node") {
-                    if let Some(item) = vod_node_to_item(node, &login, &display) {
+                    if let Some(item) = vod_node_to_item(node, &login, &display, live_preview.as_deref(), avatar) {
                         items.push(item);
                     }
                 }
@@ -806,7 +848,7 @@ pub fn fetch_twitch_recommendations_sync(
     let mut display_name = String::new();
 
     if let Some(ref login) = login_opt {
-        let gql = "query($login: String!) { user(login: $login) { login displayName stream { id title viewersCount previewImageURL(width: 440, height: 248) game { name } } videos(first: 10, type: ARCHIVE) { edges { node { id title lengthSeconds viewCount previewThumbnailURL(width: 440, height: 248) game { name } } } } clips(first: 14, criteria: { period: LAST_WEEK }) { edges { node { slug title durationSeconds viewCount thumbnailURL url game { name } } } } } }";
+        let gql = "query($login: String!) { user(login: $login) { login displayName profileImageURL(width: 300) stream { id title viewersCount previewImageURL(width: 440, height: 248) game { name } } videos(first: 10, type: ARCHIVE) { edges { node { id title lengthSeconds viewCount previewThumbnailURL(width: 320, height: 180) game { name boxArtURL(width: 285, height: 380) } } } } clips(first: 14, criteria: { period: LAST_WEEK }) { edges { node { slug title durationSeconds viewCount thumbnailURL url game { name } } } } } }";
         if let Ok(resp) = gql_post(gql, json!({ "login": login })) {
             if let Some(u) = resp.pointer("/data/user").filter(|x| !x.is_null()) {
                 display_name = u
@@ -815,8 +857,11 @@ pub fn fetch_twitch_recommendations_sync(
                     .filter(|s| !s.is_empty())
                     .unwrap_or(login)
                     .to_string();
+                let avatar = u.get("profileImageURL").and_then(|x| x.as_str());
+                let mut live_preview: Option<String> = None;
 
                 if let Some(live_item) = user_stream_to_item(u) {
+                    live_preview = live_item.get("thumbnail").and_then(|x| x.as_str()).map(|s| s.to_string());
                     if let Some(g) = live_item.get("game").and_then(|x| x.as_str()) {
                         if !g.is_empty() {
                             detected_game = g.to_string();
@@ -835,7 +880,7 @@ pub fn fetch_twitch_recommendations_sync(
                 if let Some(edges) = u.pointer("/videos/edges").and_then(|x| x.as_array()) {
                     for edge in edges {
                         if let Some(node) = edge.get("node") {
-                            if let Some(item) = vod_node_to_item(node, login, &display_name) {
+                            if let Some(item) = vod_node_to_item(node, login, &display_name, live_preview.as_deref(), avatar) {
                                 if detected_game.is_empty() {
                                     if let Some(g) = item.get("game").and_then(|x| x.as_str()) {
                                         if !g.is_empty() {
@@ -1062,12 +1107,34 @@ mod tests {
             "lengthSeconds": 3600,
             "viewCount": 1200,
             "previewThumbnailURL": "https://example.com/{width}x{height}.jpg",
-            "game": { "name": "Just Chatting" }
+            "game": { "name": "Just Chatting", "boxArtURL": "https://example.com/box.jpg" }
         });
-        let v = vod_node_to_item(&vod_node, "rtainjapan", "RTAinJapan").expect("vod");
+        let v = vod_node_to_item(&vod_node, "rtainjapan", "RTAinJapan", None, None).expect("vod");
         assert_eq!(v["url"], "https://www.twitch.tv/videos/2969060368");
         assert_eq!(v["content_kind"], "vod");
         assert_eq!(v["is_live"], false);
+
+        let processing_vod = json!({
+            "id": "2969060369",
+            "title": "Recording Stream",
+            "lengthSeconds": 1721,
+            "viewCount": 42,
+            "previewThumbnailURL": "https://vod-secure.twitch.tv/_404/404_processing_320x180.png",
+            "game": { "name": "League of Legends", "boxArtURL": "https://example.com/lol.jpg" }
+        });
+        let pv = vod_node_to_item(
+            &processing_vod,
+            "humzh",
+            "humzh",
+            Some("https://static-cdn.jtvnw.net/previews-ttv/live_user_humzh-440x248.jpg"),
+            Some("https://example.com/avatar.png"),
+        )
+        .expect("processing vod");
+        assert_eq!(
+            pv["thumbnail"],
+            "https://static-cdn.jtvnw.net/previews-ttv/live_user_humzh-440x248.jpg"
+        );
+        assert_eq!(pv["fallback_thumb"], "https://example.com/lol.jpg");
 
         let clip_node = json!({
             "slug": "TestClipSlug",
