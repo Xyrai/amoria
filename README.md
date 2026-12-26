@@ -6,6 +6,10 @@
 
 Ad-free 4K desktop player for YouTube and Twitch. Watch streams, past broadcasts, clips, and videos at the highest available bitrate without browser bloat.
 
+<div align="center">
+  <img src="assets/preview.png" alt="Amoria App Preview" width="100%" />
+</div>
+
 ### What it does
 
 - **YouTube & Twitch in one place**: switch between YouTube search/feeds and Twitch live streams, VODs, and clips, or paste any link directly.
