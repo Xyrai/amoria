@@ -214,6 +214,16 @@ function hideBufferingOverlay() {
   $("#btn-overlay-retry").classList.add("hidden");
 }
 
+const SVG_PLAY = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.5 5.5v13l11-6.5-11-6.5z"/></svg>`;
+const SVG_PAUSE = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>`;
+const SVG_VOL_ON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+const SVG_VOL_MUTE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+
+function setPlayIcon(isPlaying) {
+  const btn = $("#ctrl-play");
+  if (btn) btn.innerHTML = isPlaying ? SVG_PAUSE : SVG_PLAY;
+}
+
 function applyAudioOutputState() {
   const hasSeparateAudio = Boolean(audioEl.getAttribute("src"));
   const volInput = $("#ctrl-vol");
@@ -229,7 +239,7 @@ function applyAudioOutputState() {
     audioEl.muted = true;
   }
   const muteBtn = $("#ctrl-mute");
-  if (muteBtn) muteBtn.textContent = state.muted || state.volume === 0 ? "🔇" : "🔊";
+  if (muteBtn) muteBtn.innerHTML = state.muted || state.volume === 0 ? SVG_VOL_MUTE : SVG_VOL_ON;
 }
 
 function loadStreamsIntoPlayer(vStream, aStream, resumeTime = 0) {
@@ -289,9 +299,9 @@ function loadStreamsIntoPlayer(vStream, aStream, resumeTime = 0) {
         audioEl.currentTime = videoEl.currentTime;
         await audioEl.play();
       }
-      $("#ctrl-play").textContent = "❚❚";
+      setPlayIcon(true);
     } catch {
-      $("#ctrl-play").textContent = "▶";
+      setPlayIcon(false);
     } finally {
       hideBufferingOverlay();
     }
@@ -317,7 +327,7 @@ function loadStreamsIntoPlayer(vStream, aStream, resumeTime = 0) {
     destroyHls();
     videoEl.pause();
     audioEl.pause();
-    $("#ctrl-play").textContent = "▶";
+    setPlayIcon(false);
     showBufferingOverlay("Stream failed to load or expired. Retry to refresh or open in mpv.", true);
     setStatus("STREAM ERROR", "Could not decode stream in built-in player.", "error");
   };
@@ -367,7 +377,7 @@ function loadStreamsIntoPlayer(vStream, aStream, resumeTime = 0) {
   };
   videoEl.onplay = () => {
     cancelAutoplayCountdown();
-    $("#ctrl-play").textContent = "❚❚";
+    setPlayIcon(true);
     if (audioEl.getAttribute("src")) {
       if (Math.abs(audioEl.currentTime - videoEl.currentTime) > 0.25) {
         audioEl.currentTime = videoEl.currentTime;
@@ -377,7 +387,7 @@ function loadStreamsIntoPlayer(vStream, aStream, resumeTime = 0) {
   };
   videoEl.onplaying = () => {
     hideBufferingOverlay();
-    $("#ctrl-play").textContent = "❚❚";
+    setPlayIcon(true);
     if (audioEl.getAttribute("src")) {
       if (Math.abs(audioEl.currentTime - videoEl.currentTime) > 0.25) {
         audioEl.currentTime = videoEl.currentTime;
@@ -388,7 +398,7 @@ function loadStreamsIntoPlayer(vStream, aStream, resumeTime = 0) {
   };
   videoEl.onpause = () => {
     if (audioEl.getAttribute("src")) audioEl.pause();
-    $("#ctrl-play").textContent = "▶";
+    setPlayIcon(false);
     showPlayerControls(false);
   };
   videoEl.ontimeupdate = () => {
@@ -410,7 +420,7 @@ function loadStreamsIntoPlayer(vStream, aStream, resumeTime = 0) {
   };
   videoEl.onended = () => {
     if (audioEl.getAttribute("src")) audioEl.pause();
-    $("#ctrl-play").textContent = "▶";
+    setPlayIcon(false);
     showPlayerControls(false);
     if (!state.currentVideo?.is_live && state.autoplayNext && state.recommendations.length > 0) {
       startAutoplayCountdown(state.recommendations[0]);
@@ -516,12 +526,12 @@ function togglePlayPause() {
       audioEl.currentTime = videoEl.currentTime;
       audioEl.play().catch(() => {});
     }
-    $("#ctrl-play").textContent = "❚❚";
+    setPlayIcon(true);
     showPlayerControls(true, 1800);
   } else {
     videoEl.pause();
     if (audioEl.getAttribute("src")) audioEl.pause();
-    $("#ctrl-play").textContent = "▶";
+    setPlayIcon(false);
     showPlayerControls(false);
   }
 }
@@ -1068,6 +1078,7 @@ function renderHistory() {
       </div>
       <button class="am-btn orange sm btn-replay">Watch</button>
     `;
+    bindImgFallback(row.querySelector(".list-thumb"), "");
     row.querySelector(".btn-replay").addEventListener("click", () => openVideo(item.url));
     list.appendChild(row);
   }
@@ -1518,7 +1529,7 @@ async function launchMpv(explicitStart = null, overrideV = null, overrideA = nul
     videoEl.pause();
     audioEl.pause();
     hideBufferingOverlay();
-    $("#ctrl-play").textContent = "▶";
+    setPlayIcon(false);
     await invoke("play_in_mpv", {
       title: v.title,
       videoUrl: vs.url,

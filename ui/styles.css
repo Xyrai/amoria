@@ -742,6 +742,15 @@ input, select {
   color: #ffffff;
   font-size: 12px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.am-ctrl-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
 }
 .am-ctrl-btn:hover {
   border-color: #f0890d;

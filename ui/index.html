@@ -171,12 +171,18 @@
 
                 <!-- Custom Sleek Controls Bar -->
                 <div class="am-controls" id="player-controls">
-                  <button id="ctrl-play" class="am-ctrl-btn" title="Play / Pause">▶</button>
-                  <button id="ctrl-next" class="am-ctrl-btn hidden" title="Play Next Recommendation (Shift+N)">⏭</button>
+                  <button id="ctrl-play" class="am-ctrl-btn" title="Play / Pause" aria-label="Play or Pause">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.5 5.5v13l11-6.5-11-6.5z"/></svg>
+                  </button>
+                  <button id="ctrl-next" class="am-ctrl-btn hidden" title="Play Next Recommendation (Shift+N)" aria-label="Play Next">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5.5 6v12l8.5-6-8.5-6zm10.5 0h2.5v12H16V6z"/></svg>
+                  </button>
                   <span id="ctrl-live-badge" class="am-live-pill hidden">LIVE</span>
                   <span id="ctrl-time" class="am-ctrl-time">0:00 / 0:00</span>
                   <input id="ctrl-seek" class="am-seek" type="range" min="0" max="1000" value="0" />
-                  <button id="ctrl-mute" class="am-ctrl-btn" title="Mute">🔊</button>
+                  <button id="ctrl-mute" class="am-ctrl-btn" title="Mute" aria-label="Mute">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  </button>
                   <input id="ctrl-vol" class="am-vol" type="range" min="0" max="1" step="0.02" value="1" />
                   <select id="ctrl-speed" class="am-ctrl-select" title="Playback Speed">
                     <option value="0.75">0.75x</option>
@@ -185,7 +191,9 @@
                     <option value="1.5">1.5x</option>
                     <option value="2">2x</option>
                   </select>
-                  <button id="ctrl-fs" class="am-ctrl-btn" title="Fullscreen">⛶</button>
+                  <button id="ctrl-fs" class="am-ctrl-btn" title="Fullscreen" aria-label="Fullscreen">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                  </button>
                 </div>
               </div>
 
