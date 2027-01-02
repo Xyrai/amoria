@@ -1463,6 +1463,7 @@ fn play_in_mpv(
     }
     if let Some(surl) = subtitle_url.filter(|s| !s.is_empty()) {
         cmd.arg(format!("--sub-file={surl}"));
+        cmd.arg("--sub-visibility=no");
     }
     cmd.arg(&video_url);
     no_window(&mut cmd);

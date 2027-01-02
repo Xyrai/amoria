@@ -169,6 +169,9 @@ function updateAnimeModeUI() {
 
 /* ---------- Built-in Synced High-Bitrate Player (+ Native HLS.js) ---------- */
 const videoEl = $("#video-el");
+videoEl?.textTracks?.addEventListener("addtrack", (ev) => {
+  if (ev?.track) ev.track.mode = "disabled";
+});
 const audioEl = $("#audio-el");
 
 function destroyHls() {
@@ -437,6 +440,11 @@ function loadStreamsIntoPlayer(vStream, aStream, resumeTime = 0) {
 
   videoEl.playbackRate = rate;
   applyAudioOutputState();
+  if (videoEl.textTracks) {
+    for (let i = 0; i < videoEl.textTracks.length; i += 1) {
+      videoEl.textTracks[i].mode = "disabled";
+    }
+  }
 
   if (useHlsJs) {
     const HlsCtor = window.Hls;
@@ -446,6 +454,8 @@ function loadStreamsIntoPlayer(vStream, aStream, resumeTime = 0) {
       backBufferLength: isLive ? 30 : 90,
       liveSyncDurationCount: 3,
       maxLiveSyncPlaybackRate: 1.05,
+      subtitleDisplay: false,
+      enableCEA708Captions: false,
     });
     state.hlsInstance = hls;
     let mediaRecoveryAttempts = 0;
@@ -453,6 +463,8 @@ function loadStreamsIntoPlayer(vStream, aStream, resumeTime = 0) {
 
     hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
       if (state.hlsInstance !== hls) return;
+      hls.subtitleTrack = -1;
+      hls.subtitleDisplay = false;
       startPlayback();
     });
     hls.on(HlsCtor.Events.ERROR, (_ev, data) => {
